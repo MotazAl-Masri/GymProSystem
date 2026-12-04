@@ -1,0 +1,30 @@
+@implements IDisposable
+
+<div class="live-clock">
+    <div class="clock-time">@_now.ToString("HH:mm:ss", CultureInfo.InvariantCulture)</div>
+    <div class="clock-date">@_now.ToString("dddd d MMMM yyyy", Arabic)</div>
+</div>
+
+@code {
+    private static readonly CultureInfo Arabic = new("ar-SY");
+    private readonly CancellationTokenSource _cts = new();
+    private DateTime _now = DateTime.Now;
+
+    protected override void OnInitialized() => _ = TickAsync();
+
+    private async Task TickAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_cts.Token))
+            {
+                _now = DateTime.Now;
+                await InvokeAsync(StateHasChanged);   // only this tiny component re-renders
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    public void Dispose() { _cts.Cancel(); _cts.Dispose(); }
+}

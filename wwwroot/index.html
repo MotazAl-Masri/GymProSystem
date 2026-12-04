@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GymProSystem</title>
+    <base href="/" />
+    <link rel="icon" href="data:," />
+    <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
+    <style>
+        :root { --gym-gold:#FFB300; --gym-emerald:#00E676; --gym-bg:#0D0F12; --gym-surface:#171A1F; --gym-border:#262B33; }
+        html, body { height:100%; margin:0; background:var(--gym-bg); color:#F5F5F5; }
+        /* Offline-safe fonts: system fonts only, no Google Fonts */
+        body, .mud-typography, .mud-button-root, .mud-input, .mud-input-root, .mud-chip,
+        .mud-table-root, .mud-tooltip, .mud-snackbar, .mud-dialog, .mud-select, .mud-list-item {
+            font-family:'Segoe UI','Tahoma','Arial',sans-serif !important;
+        }
+        ::-webkit-scrollbar { width:10px; height:10px; }
+        ::-webkit-scrollbar-track { background:#0D0F12; }
+        ::-webkit-scrollbar-thumb { background:#2C323B; border-radius:8px; }
+        ::-webkit-scrollbar-thumb:hover { background:#FFB300; }
+
+        .boot { display:flex; height:100vh; align-items:center; justify-content:center; font-size:20px; color:#FFB300; }
+
+        /* App bar */
+        .gym-appbar { background:linear-gradient(90deg,#12151A,#1B2028) !important; border-bottom:1px solid var(--gym-border); }
+        .gym-appbar .mud-input-control { margin-top:0; }
+        .gym-logo { display:flex; padding:8px; border-radius:12px; color:#111; background:linear-gradient(135deg,#FFB300,#FF8F00); }
+        .app-title { font-weight:800 !important; letter-spacing:.3px; }
+        .live-clock { text-align:center; line-height:1.15; padding:0 20px; }
+        .clock-time { font-size:22px; font-weight:800; color:var(--gym-gold); font-variant-numeric:tabular-nums; }
+        .clock-date { font-size:12px; opacity:.7; }
+
+        .main-content { min-height:100vh;
+            background:radial-gradient(1200px 600px at 100% -10%, rgba(255,179,0,.08), transparent 60%), var(--gym-bg); }
+
+        /* Check-in banner */
+        .checkin-banner { padding:20px 24px; border-radius:16px; border:1px solid; animation:slidein .25s ease-out; }
+        .checkin-banner.ok   { border-color:#00E676; background:linear-gradient(135deg,rgba(0,230,118,.22),rgba(0,230,118,.05)); }
+        .checkin-banner.warn { border-color:#FFB300; background:linear-gradient(135deg,rgba(255,179,0,.24),rgba(255,179,0,.05)); }
+        .checkin-banner.bad  { border-color:#FF5252; background:linear-gradient(135deg,rgba(255,82,82,.26),rgba(255,82,82,.05)); }
+        @keyframes slidein { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:none; } }
+
+        /* KPI cards */
+        .kpi-card { position:relative; overflow:hidden; display:flex; align-items:center; justify-content:space-between;
+            padding:20px 22px; border-radius:16px;
+            border:1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+            background:linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, #171A1F), #171A1F 65%); }
+        .kpi-card::before { content:""; position:absolute; inset:0 0 auto 0; height:3px; background:var(--accent); }
+        .kpi-value { color:var(--accent); font-weight:800 !important; }
+        .kpi-title { opacity:.75; }
+        .kpi-sub { opacity:.55; }
+        .kpi-icon { display:flex; padding:12px; border-radius:14px; color:var(--accent);
+            background:color-mix(in srgb, var(--accent) 16%, transparent); }
+
+        /* Status donut + revenue cards */
+        .stat-card { height:100%; box-sizing:border-box; position:relative; overflow:hidden; padding:22px 26px;
+            border-radius:16px; border:1px solid var(--gym-border); background:var(--gym-surface); }
+        .donut-body { display:flex; align-items:center; gap:40px; flex-wrap:wrap; }
+        .donut-wrap { position:relative; width:190px; height:190px; flex:none; }
+        .donut-svg { width:100%; height:100%; }
+        .donut-seg { cursor:pointer; transition:opacity .2s ease, stroke-width .2s ease; }
+        .donut-seg:hover { stroke-width:26; }
+        .donut-svg.has-filter .donut-seg:not(.sel) { opacity:.3; }
+        .donut-center { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
+            justify-content:center; pointer-events:none; }
+        .donut-total { font-size:40px; font-weight:800; line-height:1; }
+        .donut-sub { font-size:12px; opacity:.65; margin-top:6px; }
+        .donut-legend { flex:1; min-width:260px; display:flex; flex-direction:column; gap:8px; }
+        .legend-row { display:flex; align-items:center; gap:12px; padding:10px 14px; border-radius:12px;
+            border:1px solid transparent; cursor:pointer; user-select:none;
+            background:color-mix(in srgb, var(--c) 7%, transparent); transition:background .15s, border-color .15s; }
+        .legend-row:hover { background:color-mix(in srgb, var(--c) 14%, transparent); }
+        .legend-row.sel { border-color:var(--c); background:color-mix(in srgb, var(--c) 20%, transparent); }
+        .legend-dot { width:12px; height:12px; border-radius:50%; background:var(--c); box-shadow:0 0 10px var(--c); }
+        .legend-label { font-weight:600; }
+        .legend-spacer { flex:1; }
+        .legend-count { font-variant-numeric:tabular-nums; }
+        .legend-pct { opacity:.65; }
+
+        .revenue-card { display:flex; flex-direction:column; justify-content:space-between;
+            border-color:color-mix(in srgb, var(--accent) 35%, transparent);
+            background:linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, #171A1F), #171A1F 65%); }
+        .revenue-card::before { content:""; position:absolute; inset:0 0 auto 0; height:3px; background:var(--accent); }
+        .revenue-top { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+        .currency { font-size:14px; opacity:.7; font-weight:600; }
+        .mini-stats { display:flex; gap:16px; margin-top:18px; padding-top:14px; border-top:1px solid var(--gym-border); }
+        .mini-stat { flex:1; }
+        .mini-value { font-size:18px; font-weight:700; font-variant-numeric:tabular-nums; }
+        .mini-label { font-size:12px; opacity:.6; }
+
+        /* Members table */
+        .section-card { border:1px solid var(--gym-border); border-radius:16px; background:var(--gym-surface); }
+        .members-table .mud-table-head th { font-weight:700; color:#9AA0A6; }
+        .members-table .row-expired { background:rgba(255,82,82,.05); }
+
+        #blazor-error-ui { background:#3B1111; color:#fff; bottom:0; display:none; left:0; padding:.6rem 1.25rem; position:fixed; width:100%; z-index:2000; }
+        #blazor-error-ui .dismiss { cursor:pointer; position:absolute; left:.75rem; top:.5rem; }
+        #blazor-error-ui a { color:#FFB300; }
+    </style>
+</head>
+<body>
+    <div id="app"><div class="boot">جاري التحميل...</div></div>
+    <div id="blazor-error-ui">حدث خطأ غير متوقع. <a href=".">إعادة تحميل</a><span class="dismiss">✕</span></div>
+
+    <script src="_framework/blazor.webview.js"></script>
+    <script src="_content/MudBlazor/MudBlazor.min.js"></script>
+    <script>
+        // Offline check-in beep (Web Audio, no files needed). kind: ok | warn | bad
+        window.gymBeep = (kind) => {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const tones = { ok: [[880, .12]], warn: [[660, .12], [660, .12]], bad: [[200, .5]] }[kind] || [[440, .1]];
+                let t = ctx.currentTime;
+                for (const [freq, dur] of tones) {
+                    const o = ctx.createOscillator(), g = ctx.createGain();
+                    o.type = kind === 'bad' ? 'sawtooth' : 'sine'; o.frequency.value = freq; g.gain.value = .12;
+                    o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + dur); t += dur + .06;
+                }
+            } catch (e) { /* audio is optional */ }
+        };
+    </script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+@using System.Net.Http
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.JSInterop
+@using MudBlazor
+@using GymProSystem.Models
+@using GymProSystem.Services
+@using GymProSystem.Components
+
+@* WinForms implicit usings (System.Drawing / System.Windows.Forms) clash with MudBlazor names.
+   These aliases make the MudBlazor versions win everywhere in .razor files. *@
+@using Color = MudBlazor.Color
+@using Size = MudBlazor.Size
+@using DialogResult = MudBlazor.DialogResult
+@using System.Globalization
