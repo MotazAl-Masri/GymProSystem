@@ -1,0 +1,473 @@
+@implements IDisposable
+@inject GymService Gym
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<!-- ============ KPIs ============ -->
+<MudGrid Spacing="3" Class="mb-5">
+    <MudItem xs="12" sm="4">
+        <KpiCard Title="الموجودين حالياً" Value="@_inside.Count.ToString()" Accent="#00E676"
+                 Icon="@Icons.Material.Filled.Groups" Subtitle="داخل الصالة الآن" />
+    </MudItem>
+    <MudItem xs="12" sm="4">
+        <KpiCard Title="خزائن متاحة" Value="@($"{FreeLockers} / {GymService.LockerCount}")" Accent="#FFB300"
+                 Icon="@Icons.Material.Filled.LockOpen" Subtitle="@($"{OccupiedLockers} خزانة مشغولة")" />
+    </MudItem>
+    <MudItem xs="12" sm="4">
+        <KpiCard Title="حضور اليوم" Value="@_visitsToday.ToString()" Accent="#40C4FF"
+                 Icon="@Icons.Material.Filled.HowToReg" Subtitle="إجمالي الزيارات المسجّلة اليوم" />
+    </MudItem>
+</MudGrid>
+
+<!-- ============ Quick check-in ============ -->
+<MudPaper Elevation="0" Class="section-card pa-5 mb-5">
+    <MudText Typo="Typo.subtitle1" Class="kpi-title mb-3">تسجيل دخول سريع</MudText>
+
+    <div class="checkin-bar">
+        <!-- 1) member search / RFID -->
+        <div class="search-wrap">
+            @if (_selected is null)
+            {
+                var sugg = Suggestions;
+                <MudTextField T="string" @bind-Value="_query" Immediate="true" AutoFocus="true"
+                              OnKeyDown="OnSearchKeyDown" Variant="Variant.Outlined" Margin="Margin.Dense"
+                              Placeholder="ابحث بالاسم، أو امسح بطاقة RFID ثم Enter"
+                              Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
+                if (sugg.Count > 0)
+                {
+                    <div class="suggest-list">
+                        @foreach (var s in sugg)
+                        {
+                            <div class="suggest-item" @onclick="@(() => SelectAsync(s))">
+                                <span>
+                                    <b>@s.Name</b>
+                                    <span class="suggest-meta" dir="ltr">@(string.IsNullOrEmpty(s.CardId) ? s.Phone : s.CardId)</span>
+                                </span>
+                                <MudChip T="string" Size="Size.Small" Color="@StatusColor(s)">@StatusText(s)</MudChip>
+                            </div>
+                        }
+                    </div>
+                }
+            }
+            else
+            {
+                <div class="selected-member">
+                    <MudAvatar Size="Size.Medium" Variant="Variant.Outlined" Color="@StatusColor(_selected)">@Initial(_selected.Name)</MudAvatar>
+                    <div style="flex:1; min-width:0">
+                        <div>
+                            <b>@_selected.Name</b>
+                            <span class="@GenderBadge(_selected.Gender)">
+                                <MudIcon Icon="@GenderIcon(_selected.Gender)" Size="Size.Small" /> @_selected.Gender.ToArabic()
+                            </span>
+                        </div>
+                        <MudText Typo="Typo.caption" Style="opacity:.65">@_selected.Plan • @DaysText(_selected)</MudText>
+                    </div>
+                    <MudChip T="string" Size="Size.Small" Color="@StatusColor(_selected)">@StatusText(_selected)</MudChip>
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="ClearSelection" />
+                </div>
+            }
+        </div>
+
+        <!-- 2) locker -->
+        <div>
+            <MudNumericField @ref="_lockerField" T="int?" @bind-Value="_locker" Immediate="true"
+                             Min="1" Max="@GymService.LockerCount" HideSpinButtons="true"
+                             Variant="Variant.Outlined" Margin="Margin.Dense" Label="رقم الخزانة (اختياري)"
+                             OnKeyDown="OnLockerKeyDown" />
+            <div class="mt-1">
+                @if (Hint is { } h)
+                {
+                    <span class="@($"locker-hint {h.Css}")">@h.Text</span>
+                }
+                else
+                {
+                    <span class="locker-hint none">دخول بدون خزانة</span>
+                }
+                @if (_locker is not null)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => _locker = null)">بدون خزانة</MudButton>
+                }
+            </div>
+        </div>
+
+        <!-- 3) action -->
+        <div>
+            <MudButton Size="Size.Large" Variant="Variant.Filled"
+                       Color="@(_selected is { IsActive: false } ? Color.Error : Color.Primary)"
+                       StartIcon="@Icons.Material.Filled.Login"
+                       Disabled="@(_selected is null || IsInside(_selected))" OnClick="CheckInAsync">
+                @(_selected is { IsActive: false } ? "تسجيل دخول رغم انتهاء الاشتراك" : "تسجيل دخول")
+            </MudButton>
+        </div>
+    </div>
+
+    @if (_selected is not null)
+    {
+        if (!_selected.IsActive)
+        {
+            <MudAlert Severity="Severity.Error" Variant="Variant.Filled" Class="mt-4">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
+                    <span>تنبيه: اشتراك <b>@_selected.Name</b> منتهي منذ @(-_selected.DaysLeft) يوم. يُنصح بالتجديد قبل الدخول.</span>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Inherit" OnClick="RenewSelected">تجديد (+شهر)</MudButton>
+                </MudStack>
+            </MudAlert>
+        }
+        else if (_selected.Status == MemberStatus.ExpiringSoon)
+        {
+            <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Class="mt-4">
+                اشتراك <b>@_selected.Name</b> ينتهي قريباً (@DaysText(_selected)).
+            </MudAlert>
+        }
+
+        if (IsInside(_selected))
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mt-4">
+                @_selected.Name موجود داخل الصالة حالياً — سجّل خروجه أولاً من الخزائن أو من السجل.
+            </MudAlert>
+        }
+    }
+</MudPaper>
+
+<!-- ============ Locker grid ============ -->
+<MudPaper Elevation="0" Class="section-card pa-5 mb-5">
+    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="3" Class="mb-3">
+        <MudText Typo="Typo.subtitle1" Class="kpi-title">الخزائن (1 – @GymService.LockerCount)</MudText>
+        <MudSpacer />
+        <div class="locker-legend">
+            <span><i class="dot" style="--lc:#00E676"></i>متاحة</span>
+            <span><i class="dot" style="--lc:#FFB300"></i>مشغولة</span>
+            <span><i class="dot" style="--lc:#FF5252"></i>مشتركة (أكثر من شخص)</span>
+        </div>
+    </MudStack>
+
+    <div class="locker-grid">
+        @for (int n = 1; n <= GymService.LockerCount; n++)
+        {
+            var num = n;
+            var users = _map[num];
+            <div class="@TileClass(num, users.Count)" @onclick="@(() => OnLockerClick(num))">
+                <div class="locker-top">
+                    <span class="locker-num">@num</span>
+                    @if (users.Count > 1)
+                    {
+                        <span class="locker-count">@users.Count</span>
+                    }
+                </div>
+                @if (users.Count == 0)
+                {
+                    <div class="locker-free">متاحة</div>
+                }
+                else
+                {
+                    <div class="locker-users">
+                        @foreach (var u in users.Take(3))
+                        {
+                            <div class="locker-user" title="@u.MemberName">@u.MemberName</div>
+                        }
+                        @if (users.Count > 3)
+                        {
+                            <div class="locker-user" style="opacity:.7">+ @(users.Count - 3) آخرين</div>
+                        }
+                    </div>
+                    <button type="button" class="locker-key" @onclick="@(() => ReturnKeyAsync(num))" @onclick:stopPropagation="true">
+                        استلام المفتاح / خروج
+                    </button>
+                }
+            </div>
+        }
+    </div>
+
+    @if (NoLockerInside.Count > 0)
+    {
+        <div class="mt-4">
+            <MudText Typo="Typo.caption" Style="opacity:.7">داخل الصالة بدون خزانة (اضغط للخروج):</MudText>
+            <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2" Class="mt-1">
+                @foreach (var r in NoLockerInside)
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.Logout"
+                             OnClick="@(() => CheckOutOneAsync(r))">@r.MemberName</MudChip>
+                }
+            </MudStack>
+        </div>
+    }
+</MudPaper>
+
+<!-- ============ Attendance log ============ -->
+<MudPaper Elevation="0" Class="section-card pa-5">
+    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="3" Class="mb-4">
+        <MudText Typo="Typo.subtitle1" Class="kpi-title">سجل الحضور</MudText>
+        <MudChip T="string" Size="Size.Small">@_dayRecords.Count زيارة</MudChip>
+        <MudSpacer />
+        <MudDatePicker Label="التاريخ" Date="_date" DateChanged="OnDateChanged" Variant="Variant.Outlined"
+                       Margin="Margin.Dense" PickerVariant="PickerVariant.Dialog" Style="max-width:220px" />
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@(_date?.Date == DateTime.Today)"
+                   OnClick="GoToday">اليوم</MudButton>
+    </MudStack>
+
+    <MudTable T="AttendanceRecord" Items="@_dayRecords" Hover="true" Elevation="0" Class="members-table"
+              Breakpoint="Breakpoint.Sm" RowsPerPage="15">
+        <HeaderContent>
+            <MudTh>الاسم</MudTh>
+            <MudTh>الجنس</MudTh>
+            <MudTh>الخزانة</MudTh>
+            <MudTh>وقت الدخول</MudTh>
+            <MudTh>وقت الخروج</MudTh>
+            <MudTh>إجراء</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="الاسم"><b>@context.MemberName</b></MudTd>
+            <MudTd DataLabel="الجنس">
+                @if (MemberOf(context) is { } mm)
+                {
+                    <span class="@GenderBadge(mm.Gender)">
+                        <MudIcon Icon="@GenderIcon(mm.Gender)" Size="Size.Small" /> @mm.Gender.ToArabic()
+                    </span>
+                }
+                else
+                {
+                    <span style="opacity:.5">—</span>
+                }
+            </MudTd>
+            <MudTd DataLabel="الخزانة">
+                @if (context.LockerNumber is { } ln)
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning">@ln</MudChip>
+                }
+                else
+                {
+                    <span style="opacity:.5">—</span>
+                }
+            </MudTd>
+            <MudTd DataLabel="وقت الدخول"><span dir="ltr">@context.CheckInTime.ToString("HH:mm")</span></MudTd>
+            <MudTd DataLabel="وقت الخروج">
+                @if (context.CheckOutTime is { } outTime)
+                {
+                    <span dir="ltr">@outTime.ToString("HH:mm")</span>
+                }
+                else
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Success">داخل الصالة</MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="إجراء">
+                @if (context.IsInside)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error"
+                               StartIcon="@Icons.Material.Filled.Logout" OnClick="@(() => CheckOutOneAsync(context))">تسجيل خروج</MudButton>
+                }
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText Class="pa-6">لا يوجد حضور مسجّل في هذا اليوم</MudText>
+        </NoRecordsContent>
+        <PagerContent>
+            <MudTablePager PageSizeOptions="new[] { 15, 30, 60 }" RowsPerPageString="عدد الصفوف:"
+                           InfoFormat="{first_item}-{last_item} من {all_items}" />
+        </PagerContent>
+    </MudTable>
+</MudPaper>
+
+@code {
+    private MudNumericField<int?> _lockerField = default!;
+    private string _query = "";
+    private Member? _selected;
+    private int? _locker;
+    private DateTime? _date = DateTime.Today;
+
+    private List<AttendanceRecord> _dayRecords = new();
+    private List<AttendanceRecord> _inside = new();
+    private IReadOnlyDictionary<int, IReadOnlyList<AttendanceRecord>> _map = new Dictionary<int, IReadOnlyList<AttendanceRecord>>();
+    private Dictionary<int, Member> _memberById = new();
+    private int _visitsToday;
+
+    protected override void OnInitialized()
+    {
+        Gym.CloseStaleSessions();          // sessions left open on a previous day are closed
+        Gym.Changed += OnGymChanged;
+        Reload();
+    }
+
+    public void Dispose() => Gym.Changed -= OnGymChanged;
+
+    private void OnGymChanged() => _ = InvokeAsync(() => { Reload(); StateHasChanged(); });
+
+    private void Reload()
+    {
+        _dayRecords = Gym.GetAttendance(_date ?? DateTime.Today);
+        _inside = Gym.InsideNow.ToList();
+        _map = Gym.GetLockerMap();
+        _visitsToday = Gym.CountAttendance(DateTime.Today);
+        _memberById = Gym.Members.ToDictionary(m => m.Id);
+    }
+
+    // ---------- Derived ----------
+    private int OccupiedLockers => _map.Count(kv => kv.Value.Count > 0);
+    private int FreeLockers => GymService.LockerCount - OccupiedLockers;
+    private List<AttendanceRecord> NoLockerInside => _inside.Where(a => a.LockerNumber is null).ToList();
+    private bool IsInside(Member? m) => m is not null && _inside.Any(a => a.MemberId == m.Id);
+    private Member? MemberOf(AttendanceRecord r) => _memberById.TryGetValue(r.MemberId, out var m) ? m : null;
+
+    private List<Member> Suggestions
+    {
+        get
+        {
+            var q = _query?.Trim();
+            if (string.IsNullOrEmpty(q)) return new();
+            return Gym.Members.Where(m =>
+                    m.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    m.Phone.Contains(q) ||
+                    m.CardId.Contains(q, StringComparison.OrdinalIgnoreCase))
+                .Take(6).ToList();
+        }
+    }
+
+    private (string Css, string Text)? Hint
+    {
+        get
+        {
+            if (_locker is not { } n || n < 1 || n > GymService.LockerCount) return null;
+            var users = _map[n];
+            if (users.Count == 0) return ("free", $"الخزانة {n} متاحة");
+            var names = string.Join("، ", users.Select(u => u.MemberName));
+            return ("shared", $"الخزانة {n} مشغولة بـ {names} — سيتم مشاركتها");
+        }
+    }
+
+    private string TileClass(int n, int users) =>
+        "locker" + (users > 0 ? " occ" : "") + (users > 1 ? " shared" : "") + (_locker == n ? " sel" : "");
+
+    // ---------- Member selection / RFID ----------
+    private async Task OnSearchKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key is not ("Enter" or "NumpadEnter")) return;
+        var q = _query?.Trim();
+        if (string.IsNullOrEmpty(q)) return;
+
+        var m = Gym.FindByCard(q);                       // exact RFID card or phone
+        if (m is null)
+        {
+            var s = Suggestions;
+            if (s.Count == 1) m = s[0];
+        }
+        if (m is null)
+        {
+            Snackbar.Add("لا يوجد مشترك مطابق", Severity.Warning);
+            await Beep("bad");
+            return;
+        }
+        await SelectAsync(m);
+    }
+
+    private async Task SelectAsync(Member m)
+    {
+        _selected = m;
+        _query = "";
+        await Beep(!m.IsActive ? "bad" : m.Status == MemberStatus.ExpiringSoon ? "warn" : "ok");
+        await _lockerField.FocusAsync();                 // next: type the locker number
+    }
+
+    private void ClearSelection() { _selected = null; _query = ""; }
+
+    private async Task OnLockerClick(int n)
+    {
+        _locker = n;
+        await _lockerField.FocusAsync();
+    }
+
+    private async Task OnLockerKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key is "Enter" or "NumpadEnter") await CheckInAsync();
+    }
+
+    // ---------- Actions ----------
+    private async Task CheckInAsync()
+    {
+        if (_selected is null)
+        {
+            Snackbar.Add("اختر مشتركاً أولاً (بحث أو مسح بطاقة)", Severity.Warning);
+            return;
+        }
+        if (_locker is { } n && (n < 1 || n > GymService.LockerCount))
+        {
+            Snackbar.Add($"رقم الخزانة يجب أن يكون بين 1 و {GymService.LockerCount}", Severity.Error);
+            return;
+        }
+
+        try
+        {
+            var m = _selected;
+            var shared = _locker is { } ln && _map[ln].Count > 0;
+            Gym.CheckIn(m, _locker);
+
+            var lockerText = _locker is null ? "بدون خزانة" : shared ? $"الخزانة {_locker} (مشتركة)" : $"الخزانة {_locker}";
+            Snackbar.Add($"تم تسجيل دخول {m.Name} — {lockerText}", m.IsActive ? Severity.Success : Severity.Warning);
+            await Beep(m.IsActive ? "ok" : "bad");
+
+            _selected = null;
+            _locker = null;
+            _query = "";
+        }
+        catch (InvalidOperationException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+            await Beep("bad");
+        }
+    }
+
+    private void RenewSelected()
+    {
+        if (_selected is null) return;
+        Gym.Renew(_selected);
+        Snackbar.Add($"تم تجديد اشتراك {_selected.Name} (حتى {_selected.EndDate:yyyy-MM-dd})", Severity.Success);
+    }
+
+    private async Task ReturnKeyAsync(int n)
+    {
+        var count = Gym.CheckOutLocker(n);
+        Snackbar.Add($"تم استلام مفتاح الخزانة {n} — خروج {count} مشترك", Severity.Info);
+        await Beep("ok");
+    }
+
+    private Task CheckOutOneAsync(AttendanceRecord r)
+    {
+        if (Gym.CheckOut(r.Id))
+            Snackbar.Add($"تم تسجيل خروج {r.MemberName}", Severity.Info);
+        return Task.CompletedTask;
+    }
+
+    private void OnDateChanged(DateTime? d)
+    {
+        _date = d ?? DateTime.Today;
+        Reload();
+    }
+
+    private void GoToday() => OnDateChanged(DateTime.Today);
+
+    private async Task Beep(string kind)
+    {
+        try { await JS.InvokeVoidAsync("gymBeep", kind); } catch { /* sound is optional */ }
+    }
+
+    // ---------- Display helpers ----------
+    private static string Initial(string name) => string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[..1];
+    private static string GenderBadge(Gender g) => g == Gender.Female ? "gender-badge female" : "gender-badge";
+    private static string GenderIcon(Gender g) => g == Gender.Female ? Icons.Material.Filled.Female : Icons.Material.Filled.Male;
+
+    private static Color StatusColor(Member m) => m.Status switch
+    {
+        MemberStatus.Active => Color.Success,
+        MemberStatus.ExpiringSoon => Color.Warning,
+        _ => Color.Error
+    };
+
+    private static string StatusText(Member m) => m.Status switch
+    {
+        MemberStatus.Active => "ساري",
+        MemberStatus.ExpiringSoon => "ينتهي قريباً",
+        _ => "منتهي"
+    };
+
+    private static string DaysText(Member m) =>
+        m.DaysLeft > 0 ? $"متبقي {m.DaysLeft} يوم" :
+        m.DaysLeft == 0 ? "ينتهي اليوم" : $"منتهي منذ {-m.DaysLeft} يوم";
+}

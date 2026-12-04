@@ -20,7 +20,7 @@ public class GymDbContext : DbContext
 
     public DbSet<Member> Members => Set<Member>();
     public DbSet<Payment> Payments => Set<Payment>();
-
+    public DbSet<AttendanceRecord> AttendanceRecords => Set<AttendanceRecord>();
     protected override void OnConfiguring(DbContextOptionsBuilder options) =>
         options.UseSqlite($"Data Source={DbPath}");
 
@@ -41,6 +41,13 @@ public class GymDbContext : DbContext
             e.Property(p => p.Note).HasMaxLength(200);
             e.HasIndex(p => p.MemberId);
             e.HasIndex(p => p.Date);
+        });
+
+        b.Entity<AttendanceRecord>(e =>
+        {
+            e.Property(a => a.MemberName).IsRequired().HasMaxLength(200);
+            e.HasIndex(a => a.Date);
+            e.HasIndex(a => a.CheckOutTime);
         });
     }
 }

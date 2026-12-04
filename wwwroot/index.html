@@ -134,7 +134,51 @@
         .members-table .mud-table-head th { font-weight:700; color:var(--gym-muted); }
         .members-table .row-expired { background:var(--gym-row-expired); }
 
-/* Theme toggle + shared depth */
+        /* Attendance & Lockers */
+        .checkin-bar { display:grid; grid-template-columns:1.6fr 1fr auto; gap:16px; align-items:start; }
+        @media (max-width:900px) { .checkin-bar { grid-template-columns:1fr; } }
+
+        .search-wrap { position:relative; }
+        .suggest-list { position:absolute; top:100%; left:0; right:0; z-index:50; margin-top:4px;
+            background:var(--gym-surface); border:1px solid var(--gym-border); border-radius:12px;
+            box-shadow:0 12px 28px rgba(0,0,0,.35); overflow:hidden; }
+        .suggest-item { display:flex; align-items:center; justify-content:space-between; padding:10px 14px; cursor:pointer; }
+        .suggest-item:hover { background:rgba(255,179,0,.14); }
+        .suggest-meta { margin-right:8px; font-size:12px; color:var(--gym-muted); }
+        .selected-member { display:flex; align-items:center; gap:12px; padding:10px 14px; border-radius:12px;
+            border:1px solid var(--gym-gold); background:rgba(255,179,0,.09); }
+
+        .locker-hint { font-size:12px; font-weight:600; }
+        .locker-hint.free { color:#00A152; }
+        .theme-dark .locker-hint.free { color:#00E676; }
+        .locker-hint.shared { color:#B86E00; }
+        .theme-dark .locker-hint.shared { color:#FFB300; }
+        .locker-hint.none { color:var(--gym-muted); }
+
+        .locker-legend { display:flex; gap:16px; font-size:13px; }
+        .locker-legend .dot { display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--lc); margin-left:6px; }
+
+        .locker-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(125px, 1fr)); gap:10px; }
+        .locker { padding:10px; border-radius:12px; border:1px solid rgba(0,200,83,.45);
+            background:rgba(0,200,83,.06); cursor:pointer; transition:.15s ease; min-height:92px;
+            display:flex; flex-direction:column; justify-content:space-between; }
+        .locker:hover { transform:translateY(-2px); }
+        .locker.sel { outline:2px solid #40C4FF; }
+        .locker.occ { border-color:rgba(255,179,0,.7); background:rgba(255,179,0,.12); }
+        .locker.shared { border-color:rgba(255,82,82,.75); background:rgba(255,82,82,.14); }
+
+        .locker-top { display:flex; justify-content:space-between; align-items:center; }
+        .locker-num { font-weight:800; font-size:16px; }
+        .locker-count { font-size:11px; font-weight:700; padding:1px 7px; border-radius:99px; background:#FF5252; color:#fff; }
+        .locker-free { font-size:12px; color:#00A152; font-weight:600; }
+        .theme-dark .locker-free { color:#00E676; opacity:.85; }
+        .locker-users { margin:4px 0; }
+        .locker-user { font-size:12px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        .locker-key { width:100%; border:none; border-radius:8px; padding:4px 6px; font-size:11px; font-weight:700;
+            background:#FFB300; color:#111; cursor:pointer; }
+        .locker-key:hover { filter:brightness(1.08); }
+
+        /* Theme toggle + shared depth */
         .theme-toggle { color:var(--gym-clock) !important; border:1px solid var(--gym-border); margin:0 8px; }
         .donut-track { stroke:var(--gym-track); }
         .section-card, .stat-card { box-shadow:var(--gym-shadow); }

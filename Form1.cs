@@ -21,6 +21,7 @@ public partial class Form1 : Form
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
         Text = "نظام إدارة نادي هندسة الأجسام";
+        this.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         WindowState = FormWindowState.Maximized;
         MinimumSize = new Size(1100, 700);
         BackColor = Color.FromArgb(13, 15, 18);

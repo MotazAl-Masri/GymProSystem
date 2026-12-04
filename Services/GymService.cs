@@ -242,4 +242,103 @@ public class GymService : IDisposable
         row.Style.Font.Bold = true;
         row.Style.Fill.BackgroundColor = XLColor.FromHtml("#FFB300");
     }
+
+    public const int LockerCount = 45;
+
+    public IReadOnlyList<AttendanceRecord> InsideNow
+    {
+        get
+        {
+            using var db = new GymDbContext();
+            return db.AttendanceRecords
+                .Where(a => a.CheckOutTime == null)
+                .OrderByDescending(a => a.CheckInTime)
+                .ToList();
+        }
+    }
+
+    public List<AttendanceRecord> GetAttendance(DateTime date)
+    {
+        using var db = new GymDbContext();
+        var d = date.Date;
+        return db.AttendanceRecords
+            .Where(a => a.Date == d)
+            .OrderByDescending(a => a.CheckInTime)
+            .ToList();
+    }
+
+    public int CountAttendance(DateTime date)
+    {
+        using var db = new GymDbContext();
+        var d = date.Date;
+        return db.AttendanceRecords.Count(a => a.Date == d);
+    }
+
+    public IReadOnlyDictionary<int, IReadOnlyList<AttendanceRecord>> GetLockerMap()
+    {
+        var inside = InsideNow;
+        var dict = new Dictionary<int, IReadOnlyList<AttendanceRecord>>(LockerCount);
+        for (int i = 1; i <= LockerCount; i++)
+        {
+            dict[i] = inside.Where(a => a.LockerNumber == i).ToList();
+        }
+        return dict;
+    }
+
+    public void CheckIn(Member m, int? lockerNumber)
+    {
+        using var db = new GymDbContext();
+        if (db.AttendanceRecords.Any(a => a.MemberId == m.Id && a.CheckOutTime == null))
+            throw new InvalidOperationException($"{m.Name} موجود داخل الصالة حالياً!");
+
+        db.AttendanceRecords.Add(new AttendanceRecord
+        {
+            MemberId = m.Id,
+            MemberName = m.Name,
+            Date = DateTime.Today,
+            CheckInTime = DateTime.Now,
+            LockerNumber = lockerNumber
+        });
+        db.SaveChanges();
+        Changed?.Invoke();
+    }
+
+    public bool CheckOut(int attendanceId)
+    {
+        using var db = new GymDbContext();
+        var rec = db.AttendanceRecords.Find(attendanceId);
+        if (rec is null || rec.CheckOutTime is not null) return false;
+        rec.CheckOutTime = DateTime.Now;
+        db.SaveChanges();
+        Changed?.Invoke();
+        return true;
+    }
+
+    public int CheckOutLocker(int lockerNumber)
+    {
+        using var db = new GymDbContext();
+        var active = db.AttendanceRecords
+            .Where(a => a.LockerNumber == lockerNumber && a.CheckOutTime == null)
+            .ToList();
+        if (active.Count == 0) return 0;
+
+        var now = DateTime.Now;
+        foreach (var r in active) r.CheckOutTime = now;
+        db.SaveChanges();
+        Changed?.Invoke();
+        return active.Count;
+    }
+
+    public void CloseStaleSessions()
+    {
+        using var db = new GymDbContext();
+        var stale = db.AttendanceRecords
+            .Where(a => a.CheckOutTime == null && a.Date < DateTime.Today)
+            .ToList();
+        if (stale.Count == 0) return;
+
+        foreach (var r in stale)
+            r.CheckOutTime = r.Date.AddHours(23).AddMinutes(59);
+        db.SaveChanges();
+    }
 }
