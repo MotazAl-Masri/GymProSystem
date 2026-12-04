@@ -4,6 +4,8 @@ namespace GymProSystem.Models;
 
 public enum MemberStatus { Active, ExpiringSoon, Expired }
 public enum MemberFilter { All, Active, ExpiringSoon, Expired }
+public enum Gender { Male, Female }
+public enum GenderFilter { All, Male, Female }
 
 public record PlanOption(string Name, int Months, decimal Price);
 
@@ -13,6 +15,7 @@ public class Member
 
     public int Id { get; set; }
     public string Name { get; set; } = "";
+    public Gender Gender { get; set; } = Gender.Male;   // stored as int (0 = Male, 1 = Female)
     public string Phone { get; set; } = "";
     public string CardId { get; set; } = "";     // RFID card number (keyboard-wedge reader)
     public string Plan { get; set; } = "";
@@ -36,4 +39,9 @@ public class Payment
     public DateTime Date { get; set; } = DateTime.Now;
     public decimal Amount { get; set; }
     public string Note { get; set; } = "";
+}
+
+public static class GenderExtensions
+{
+    public static string ToArabic(this Gender g) => g == Gender.Female ? "أنثى" : "ذكر";
 }

@@ -4,9 +4,10 @@
 @inject ISnackbar Snackbar
 @inject IJSRuntime JS
 
-<MudThemeProvider Theme="_theme" IsDarkMode="true" />
+<MudThemeProvider Theme="_theme" @bind-IsDarkMode="_isDarkMode" />
 
 <MudRTLProvider RightToLeft="true">
+<div class="@ThemeClass">
     @* Providers must live INSIDE the RTL provider, otherwise dialogs/popovers/snackbars render left-to-right *@
     <MudPopoverProvider />
     <MudDialogProvider />
@@ -32,6 +33,11 @@
                           AdornmentColor="Color.Primary" />
 
             <LiveClock />
+
+            <MudTooltip Text="@(_isDarkMode ? "الوضع النهاري" : "الوضع الليلي")">
+                <MudIconButton Class="theme-toggle" Color="Color.Inherit" OnClick="ToggleTheme"
+                               Icon="@(_isDarkMode ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)" />
+            </MudTooltip>
 
             <MudButton Variant="Variant.Filled" Color="Color.Secondary"
                        StartIcon="@Icons.Material.Filled.FileDownload" OnClick="ExportExcel">
@@ -75,7 +81,7 @@
                             <div class="donut-body">
                                 <div class="donut-wrap">
                                     <svg viewBox="0 0 200 200" class="@SvgClass()">
-                                        <circle cx="100" cy="100" r="78" fill="none" stroke="#262B33" stroke-width="22" />
+                                        <circle cx="100" cy="100" r="78" fill="none" class="donut-track" stroke-width="22" />
                                         @foreach (var s in shown)
                                         {
                                             var len = s.Count * Circ / total;
@@ -151,6 +157,15 @@
                                      OnClick="@(() => _filter = filter)">@label (@CountFor(filter))</MudChip>
                         }
 
+                        <MudDivider Vertical="true" FlexItem="true" Style="height:28px" />
+
+                        @foreach (var (gf, glabel, gcolor, gicon) in GenderFilters)
+                        {
+                            <MudChip T="string" Color="@gcolor" Icon="@gicon"
+                                     Variant="@(_genderFilter == gf ? Variant.Filled : Variant.Outlined)"
+                                     OnClick="@(() => _genderFilter = gf)">@glabel (@CountForGender(gf))</MudChip>
+                        }
+
                         <MudSpacer />
 
                         <MudButton Variant="Variant.Filled" Color="Color.Primary"
@@ -163,6 +178,7 @@
                               Breakpoint="Breakpoint.Sm" RowsPerPage="10" RowClassFunc="@RowClass">
                         <HeaderContent>
                             <MudTh><MudTableSortLabel SortBy="new Func<Member, object>(x => x.Name)">الاسم</MudTableSortLabel></MudTh>
+                            <MudTh><MudTableSortLabel SortBy="new Func<Member, object>(x => x.Gender)">الجنس</MudTableSortLabel></MudTh>
                             <MudTh>الموبايل</MudTh>
                             <MudTh>رقم البطاقة</MudTh>
                             <MudTh>نوع الاشتراك</MudTh>
@@ -176,6 +192,12 @@
                                     <MudAvatar Size="Size.Small" Variant="Variant.Outlined" Color="@StatusColor(context)">@Initial(context.Name)</MudAvatar>
                                     <b>@context.Name</b>
                                 </MudStack>
+                            </MudTd>
+                            <MudTd DataLabel="الجنس">
+                                <span class="@GenderBadge(context.Gender)">
+                                    <MudIcon Icon="@GenderIcon(context.Gender)" Size="Size.Small" />
+                                    @context.Gender.ToArabic()
+                                </span>
                             </MudTd>
                             <MudTd DataLabel="الموبايل"><span dir="ltr">@context.Phone</span></MudTd>
                             <MudTd DataLabel="رقم البطاقة"><span dir="ltr">@(string.IsNullOrEmpty(context.CardId) ? "—" : context.CardId)</span></MudTd>
@@ -212,6 +234,7 @@
             </MudContainer>
         </MudMainContent>
     </MudLayout>
+</div>
 </MudRTLProvider>
 
 @code {
@@ -222,11 +245,28 @@
         {
             Primary = "#FFB300", PrimaryContrastText = "#111111",
             Secondary = "#00E676", SecondaryContrastText = "#06210F",
+            Tertiary = "#F48FB1", TertiaryContrastText = "#2A0A14",
             Success = "#00E676", Warning = "#FFB300", Error = "#FF5252", Info = "#40C4FF",
             Background = "#0D0F12", Surface = "#171A1F",
             AppbarBackground = "#12151A", AppbarText = "#F5F5F5",
             TextPrimary = "#F5F5F5", TextSecondary = "#9AA0A6",
             Divider = "#262B33", TableLines = "#262B33", LinesDefault = "#262B33"
+        },
+        PaletteLight = new PaletteLight
+        {
+            Primary = "#E69900", PrimaryContrastText = "#111111",
+            Secondary = "#00C853", SecondaryContrastText = "#04210F",
+            Tertiary = "#E0568C", TertiaryContrastText = "#FFFFFF",
+            Success = "#00A152", SuccessContrastText = "#FFFFFF",
+            Warning = "#B86E00", WarningContrastText = "#FFFFFF",
+            Error = "#D32F2F", ErrorContrastText = "#FFFFFF",
+            Info = "#0288D1", InfoContrastText = "#FFFFFF",
+            Background = "#F4F6F9", BackgroundGray = "#EDF0F5", Surface = "#FFFFFF",
+            AppbarBackground = "#FFFFFF", AppbarText = "#1A1D21",
+            TextPrimary = "#1A1D21", TextSecondary = "#5F6B7A",
+            ActionDefault = "#5F6B7A", TableHover = "rgba(26,29,33,0.04)",
+            Divider = "#E1E5EB", DividerLight = "#EDF0F5", TableLines = "#E1E5EB",
+            LinesDefault = "#E1E5EB", LinesInputs = "#B7C0CC"
         },
         LayoutProperties = new LayoutProperties { DefaultBorderRadius = "14px" }
     };
@@ -236,6 +276,16 @@
     private string _cardInput = "";
     private string _search = "";
     private MemberFilter _filter = MemberFilter.All;
+    private GenderFilter _genderFilter = GenderFilter.All;
+    private bool _isDarkMode = true;
+
+    private string ThemeClass => _isDarkMode ? "theme-dark" : "theme-light";
+
+    private async Task ToggleTheme()
+    {
+        _isDarkMode = !_isDarkMode;
+        await _rfid.FocusAsync();   // keep the RFID field ready for the next card scan
+    }
     private CheckInResult? _banner;
     private CancellationTokenSource? _bannerCts;
 
@@ -247,6 +297,13 @@
         (MemberFilter.Active, "ساري", Color.Success),
         (MemberFilter.ExpiringSoon, "ينتهي قريباً", Color.Warning),
         (MemberFilter.Expired, "منتهي", Color.Error),
+    };
+
+    private static readonly (GenderFilter Filter, string Label, Color Color, string? Icon)[] GenderFilters =
+    {
+        (GenderFilter.All, "الكل", Color.Default, null),
+        (GenderFilter.Male, "ذكور", Color.Info, Icons.Material.Filled.Male),
+        (GenderFilter.Female, "إناث", Color.Tertiary, Icons.Material.Filled.Female),
     };
 
     protected override void OnInitialized() => Gym.Changed += OnGymChanged;
@@ -314,7 +371,16 @@
     private int RenewalsToday =>
         Gym.Payments.Count(p => p.Date.Date == DateTime.Today && p.Note.StartsWith("تجديد"));
 
-    private int CountFor(MemberFilter f) => Gym.Members.Count(m => MatchesFilter(m, f));
+    // Counts are cross-filtered: each chip group shows numbers for the other group's current selection
+    private int CountFor(MemberFilter f) => Gym.Members.Count(m => MatchesFilter(m, f) && MatchesGender(m, _genderFilter));
+    private int CountForGender(GenderFilter g) => Gym.Members.Count(m => MatchesFilter(m, _filter) && MatchesGender(m, g));
+
+    private static bool MatchesGender(Member m, GenderFilter g) => g switch
+    {
+        GenderFilter.Male => m.Gender == Gender.Male,
+        GenderFilter.Female => m.Gender == Gender.Female,
+        _ => true
+    };
 
     private static bool MatchesFilter(Member m, MemberFilter f) => f switch
     {
@@ -329,7 +395,7 @@
         get
         {
             var q = _search?.Trim();
-            return Gym.Members.Where(m => MatchesFilter(m, _filter) &&
+            return Gym.Members.Where(m => MatchesFilter(m, _filter) && MatchesGender(m, _genderFilter) &&
                 (string.IsNullOrEmpty(q)
                  || m.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
                  || m.Phone.Contains(q)
@@ -340,6 +406,8 @@
     // ---------- Row helpers ----------
     private static string RowClass(Member m, int _) => m.IsActive ? "" : "row-expired";
     private static string Initial(string name) => string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[..1];
+    private static string GenderBadge(Gender g) => g == Gender.Female ? "gender-badge female" : "gender-badge";
+    private static string GenderIcon(Gender g) => g == Gender.Female ? Icons.Material.Filled.Female : Icons.Material.Filled.Male;
 
     private static Color StatusColor(Member m) => m.Status switch
     {

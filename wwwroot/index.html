@@ -8,31 +8,58 @@
     <link rel="icon" href="data:," />
     <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
     <style>
-        :root { --gym-gold:#FFB300; --gym-emerald:#00E676; --gym-bg:#0D0F12; --gym-surface:#171A1F; --gym-border:#262B33; }
-        html, body { height:100%; margin:0; background:var(--gym-bg); color:#F5F5F5; }
+        :root { --gym-gold:#FFB300; --gym-emerald:#00E676; }
+
+        /* ---- Dark theme (default) ---- */
+        :root, .theme-dark {
+            color-scheme:dark;
+            --gym-bg:#0D0F12; --gym-surface:#171A1F; --gym-border:#262B33;
+            --gym-text:#F5F5F5; --gym-muted:#9AA0A6; --gym-clock:#FFB300; --gym-track:#262B33;
+            --gym-appbar-1:#12151A; --gym-appbar-2:#1B2028; --gym-glow:rgba(255,179,0,.08);
+            --gym-scroll-track:#0D0F12; --gym-scroll-thumb:#2C323B;
+            --gym-row-expired:rgba(255,82,82,.05); --gym-shadow:none;
+        }
+        /* ---- Light theme ---- */
+        .theme-light {
+            color-scheme:light;
+            --gym-bg:#F4F6F9; --gym-surface:#FFFFFF; --gym-border:#E1E5EB;
+            --gym-text:#1A1D21; --gym-muted:#5F6B7A; --gym-clock:#B36B00; --gym-track:#E6EAF0;
+            --gym-appbar-1:#FFFFFF; --gym-appbar-2:#EEF1F6; --gym-glow:rgba(230,153,0,.10);
+            --gym-scroll-track:#EDF0F5; --gym-scroll-thumb:#C3CAD5;
+            --gym-row-expired:rgba(211,47,47,.06);
+            --gym-shadow:0 1px 3px rgba(16,24,40,.06), 0 6px 16px rgba(16,24,40,.05);
+        }
+        /* lets <html>/<body> and the native scrollbar follow the theme too */
+        :root:has(.theme-light) {
+            color-scheme:light; --gym-bg:#F4F6F9; --gym-text:#1A1D21;
+            --gym-scroll-track:#EDF0F5; --gym-scroll-thumb:#C3CAD5;
+        }
+        .theme-dark, .theme-light { min-height:100vh; background:var(--gym-bg); color:var(--gym-text); }
+
+        html, body { height:100%; margin:0; background:var(--gym-bg); color:var(--gym-text); }
         /* Offline-safe fonts: system fonts only, no Google Fonts */
         body, .mud-typography, .mud-button-root, .mud-input, .mud-input-root, .mud-chip,
         .mud-table-root, .mud-tooltip, .mud-snackbar, .mud-dialog, .mud-select, .mud-list-item {
             font-family:'Segoe UI','Tahoma','Arial',sans-serif !important;
         }
         ::-webkit-scrollbar { width:10px; height:10px; }
-        ::-webkit-scrollbar-track { background:#0D0F12; }
-        ::-webkit-scrollbar-thumb { background:#2C323B; border-radius:8px; }
+        ::-webkit-scrollbar-track { background:var(--gym-scroll-track); }
+        ::-webkit-scrollbar-thumb { background:var(--gym-scroll-thumb); border-radius:8px; }
         ::-webkit-scrollbar-thumb:hover { background:#FFB300; }
 
         .boot { display:flex; height:100vh; align-items:center; justify-content:center; font-size:20px; color:#FFB300; }
 
         /* App bar */
-        .gym-appbar { background:linear-gradient(90deg,#12151A,#1B2028) !important; border-bottom:1px solid var(--gym-border); }
+        .gym-appbar { background:linear-gradient(90deg,var(--gym-appbar-1),var(--gym-appbar-2)) !important; border-bottom:1px solid var(--gym-border); }
         .gym-appbar .mud-input-control { margin-top:0; }
         .gym-logo { display:flex; padding:8px; border-radius:12px; color:#111; background:linear-gradient(135deg,#FFB300,#FF8F00); }
         .app-title { font-weight:800 !important; letter-spacing:.3px; }
         .live-clock { text-align:center; line-height:1.15; padding:0 20px; }
-        .clock-time { font-size:22px; font-weight:800; color:var(--gym-gold); font-variant-numeric:tabular-nums; }
+        .clock-time { font-size:22px; font-weight:800; color:var(--gym-clock); font-variant-numeric:tabular-nums; }
         .clock-date { font-size:12px; opacity:.7; }
 
         .main-content { min-height:100vh;
-            background:radial-gradient(1200px 600px at 100% -10%, rgba(255,179,0,.08), transparent 60%), var(--gym-bg); }
+            background:radial-gradient(1200px 600px at 100% -10%, var(--gym-glow), transparent 60%), var(--gym-bg); }
 
         /* Check-in banner */
         .checkin-banner { padding:20px 24px; border-radius:16px; border:1px solid; animation:slidein .25s ease-out; }
@@ -45,7 +72,7 @@
         .kpi-card { position:relative; overflow:hidden; display:flex; align-items:center; justify-content:space-between;
             padding:20px 22px; border-radius:16px;
             border:1px solid color-mix(in srgb, var(--accent) 35%, transparent);
-            background:linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, #171A1F), #171A1F 65%); }
+            background:linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, var(--gym-surface)), var(--gym-surface) 65%); }
         .kpi-card::before { content:""; position:absolute; inset:0 0 auto 0; height:3px; background:var(--accent); }
         .kpi-value { color:var(--accent); font-weight:800 !important; }
         .kpi-title { opacity:.75; }
@@ -80,7 +107,7 @@
 
         .revenue-card { display:flex; flex-direction:column; justify-content:space-between;
             border-color:color-mix(in srgb, var(--accent) 35%, transparent);
-            background:linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, #171A1F), #171A1F 65%); }
+            background:linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, var(--gym-surface)), var(--gym-surface) 65%); }
         .revenue-card::before { content:""; position:absolute; inset:0 0 auto 0; height:3px; background:var(--accent); }
         .revenue-top { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
         .currency { font-size:14px; opacity:.7; font-weight:600; }
@@ -89,10 +116,36 @@
         .mini-value { font-size:18px; font-weight:700; font-variant-numeric:tabular-nums; }
         .mini-label { font-size:12px; opacity:.6; }
 
+        /* Gender */
+        .gender-toggle { display:flex; gap:12px; }
+        .gender-opt { --g:#40C4FF; flex:1; display:flex; align-items:center; justify-content:center; gap:8px; padding:12px;
+            border-radius:12px; border:1px solid var(--gym-border); cursor:pointer; user-select:none; font-weight:600;
+            transition:background .15s, border-color .15s, color .15s; }
+        .gender-opt.female { --g:#F48FB1; }
+        .gender-opt:hover { background:color-mix(in srgb, var(--g) 10%, transparent); }
+        .gender-opt.sel { border-color:var(--g); color:var(--g); background:color-mix(in srgb, var(--g) 20%, transparent); }
+        .gender-badge { --g:#40C4FF; display:inline-flex; align-items:center; gap:4px; padding:2px 10px 2px 8px;
+            border-radius:999px; font-size:13px; font-weight:600; color:var(--g);
+            background:color-mix(in srgb, var(--g) 14%, transparent); border:1px solid color-mix(in srgb, var(--g) 35%, transparent); }
+        .gender-badge.female { --g:#F48FB1; }
+
         /* Members table */
         .section-card { border:1px solid var(--gym-border); border-radius:16px; background:var(--gym-surface); }
-        .members-table .mud-table-head th { font-weight:700; color:#9AA0A6; }
-        .members-table .row-expired { background:rgba(255,82,82,.05); }
+        .members-table .mud-table-head th { font-weight:700; color:var(--gym-muted); }
+        .members-table .row-expired { background:var(--gym-row-expired); }
+
+/* Theme toggle + shared depth */
+        .theme-toggle { color:var(--gym-clock) !important; border:1px solid var(--gym-border); margin:0 8px; }
+        .donut-track { stroke:var(--gym-track); }
+        .section-card, .stat-card { box-shadow:var(--gym-shadow); }
+
+        /* Light-mode contrast tweaks: pastel accents become readable text */
+        .theme-light .kpi-value { color:color-mix(in srgb, var(--accent) 55%, #000); }
+        .theme-light .checkin-banner.ok   { background:linear-gradient(135deg,rgba(0,200,83,.18),rgba(0,200,83,.04)); }
+        .theme-light .checkin-banner.warn { background:linear-gradient(135deg,rgba(255,179,0,.24),rgba(255,179,0,.05)); }
+        .theme-light .checkin-banner.bad  { background:linear-gradient(135deg,rgba(255,82,82,.18),rgba(255,82,82,.04)); }
+        .theme-light .gender-badge, .theme-light .gender-opt.sel { color:color-mix(in srgb, var(--g) 55%, #000); }
+        .theme-light .legend-dot { box-shadow:none; }
 
         #blazor-error-ui { background:#3B1111; color:#fff; bottom:0; display:none; left:0; padding:.6rem 1.25rem; position:fixed; width:100%; z-index:2000; }
         #blazor-error-ui .dismiss { cursor:pointer; position:absolute; left:.75rem; top:.5rem; }

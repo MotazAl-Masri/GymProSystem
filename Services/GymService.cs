@@ -87,6 +87,7 @@ public class GymService : IDisposable
     public void UpdateMember(Member target, Member edited)
     {
         target.Name = edited.Name;
+        target.Gender = edited.Gender;
         target.Phone = edited.Phone;
         target.CardId = edited.CardId;
         target.Plan = edited.Plan;
@@ -143,14 +144,16 @@ public class GymService : IDisposable
 
     private void SeedSampleData()
     {
-        var rows = new (string Name, string Phone, string Card, string Plan, int DaysLeft, bool Paid)[]
+        var rows = new (string Name, Gender Gender, string Phone, string Card, string Plan, int DaysLeft, bool Paid)[]
         {
-            ("معتز المصري", "0933112233", "1001", "حديد شهري", 18, true),
-            ("نوار الشلبي", "0944556677", "1002", "حديد + كارديو", 5, true),
-            ("أحمد الشامي", "0955889900", "1003", "حديد شهري", -2, false),
-            ("سامر العلي", "0966123456", "1004", "3 شهور", 45, true),
-            ("خالد الحمصي", "0977000111", "1005", "حديد شهري", 2, false),
-            ("يوسف الدمشقي", "0988222333", "1006", "حديد + كارديو", -15, false),
+            ("معتز المصري", Gender.Male, "0933112233", "1001", "حديد شهري", 18, true),
+            ("نوار الشلبي", Gender.Female, "0944556677", "1002", "حديد + كارديو", 5, true),
+            ("أحمد الشامي", Gender.Male, "0955889900", "1003", "حديد شهري", -2, false),
+            ("سامر العلي", Gender.Male, "0966123456", "1004", "3 شهور", 45, true),
+            ("خالد الحمصي", Gender.Male, "0977000111", "1005", "حديد شهري", 2, false),
+            ("يوسف الدمشقي", Gender.Male, "0988222333", "1006", "حديد + كارديو", -15, false),
+            ("لينا القاسم", Gender.Female, "0911334455", "1007", "حديد + كارديو", 12, true),
+            ("ريما حداد", Gender.Female, "0922667788", "1008", "3 شهور", -6, false),
         };
 
         var added = new List<(Member Member, bool Paid)>();
@@ -160,7 +163,7 @@ public class GymService : IDisposable
             var p = PlanFor(r.Plan);
             var m = new Member
             {
-                Name = r.Name, Phone = r.Phone, CardId = r.Card, Plan = r.Plan,
+                Name = r.Name, Gender = r.Gender, Phone = r.Phone, CardId = r.Card, Plan = r.Plan,
                 EndDate = DateTime.Today.AddDays(r.DaysLeft)
             };
             m.StartDate = m.EndDate.AddMonths(-p.Months);
@@ -187,19 +190,20 @@ public class GymService : IDisposable
 
         var ws = wb.Worksheets.Add("المشتركين");
         ws.RightToLeft = true;
-        string[] head = ["#", "الاسم", "الموبايل", "رقم البطاقة", "نوع الاشتراك", "تاريخ البدء", "تاريخ الانتهاء", "الحالة"];
+        string[] head = ["#", "الاسم", "الجنس", "الموبايل", "رقم البطاقة", "نوع الاشتراك", "تاريخ البدء", "تاريخ الانتهاء", "الحالة"];
         for (int i = 0; i < head.Length; i++) ws.Cell(1, i + 1).Value = head[i];
         int r = 2;
         foreach (var m in _members)
         {
             ws.Cell(r, 1).Value = m.Id;
             ws.Cell(r, 2).Value = m.Name;
-            ws.Cell(r, 3).Value = m.Phone;
-            ws.Cell(r, 4).Value = m.CardId;
-            ws.Cell(r, 5).Value = m.Plan;
-            ws.Cell(r, 6).Value = m.StartDate;
-            ws.Cell(r, 7).Value = m.EndDate;
-            ws.Cell(r, 8).Value = m.Status switch
+            ws.Cell(r, 3).Value = m.Gender.ToArabic();
+            ws.Cell(r, 4).Value = m.Phone;
+            ws.Cell(r, 5).Value = m.CardId;
+            ws.Cell(r, 6).Value = m.Plan;
+            ws.Cell(r, 7).Value = m.StartDate;
+            ws.Cell(r, 8).Value = m.EndDate;
+            ws.Cell(r, 9).Value = m.Status switch
             {
                 MemberStatus.Active => "ساري",
                 MemberStatus.ExpiringSoon => "ينتهي قريباً",
@@ -207,8 +211,8 @@ public class GymService : IDisposable
             };
             r++;
         }
-        ws.Column(6).Style.DateFormat.Format = "yyyy-mm-dd";
         ws.Column(7).Style.DateFormat.Format = "yyyy-mm-dd";
+        ws.Column(8).Style.DateFormat.Format = "yyyy-mm-dd";
         StyleHeader(ws.Row(1));
         ws.Columns().AdjustToContents();
 

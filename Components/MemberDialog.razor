@@ -13,6 +13,19 @@
                           Immediate="true" HelperText="اضغط داخل الحقل ثم امسح البطاقة على القارئ"
                           Error="@(_cardError is not null)" ErrorText="@_cardError" />
 
+            <div>
+                <MudText Typo="Typo.caption" Class="mb-1" Style="opacity:.7">الجنس</MudText>
+                <div class="gender-toggle">
+                    @foreach (var g in new[] { Gender.Male, Gender.Female })
+                    {
+                        <div class="@GenderClass(g)" @onclick="@(() => _gender = g)">
+                            <MudIcon Icon="@(g == Gender.Male ? Icons.Material.Filled.Male : Icons.Material.Filled.Female)" />
+                            <span>@g.ToArabic()</span>
+                        </div>
+                    }
+                </div>
+            </div>
+
             <MudSelect T="string" @bind-Value="_plan" Label="نوع الاشتراك" Variant="Variant.Outlined">
                 @foreach (var p in GymService.Plans)
                 {
@@ -36,6 +49,7 @@
 
     private bool IsEdit => Existing is not null;
     private string _name = "", _phone = "", _card = "", _plan = GymService.Plans[0].Name;
+    private Gender _gender = Gender.Male;
     private DateTime? _date = DateTime.Today;
     private bool _nameError, _phoneError;
     private string? _cardError;
@@ -47,8 +61,12 @@
         _phone = Existing.Phone;
         _card = Existing.CardId;
         _plan = Existing.Plan;
+        _gender = Existing.Gender;
         _date = Existing.EndDate;
     }
+
+    private string GenderClass(Gender g) =>
+        $"gender-opt{(g == Gender.Female ? " female" : "")}{(_gender == g ? " sel" : "")}";
 
     private void Cancel() => MudDialog.Cancel();
 
@@ -65,6 +83,7 @@
         result.Phone = _phone.Trim();
         result.CardId = card;
         result.Plan = _plan;
+        result.Gender = _gender;
         if (IsEdit) result.EndDate = (_date ?? DateTime.Today).Date;
         else result.StartDate = (_date ?? DateTime.Today).Date;
 
