@@ -11,6 +11,7 @@ namespace GymProSystem.Services;
 public class GymService : IDisposable
 {
     public const string Currency = "ل.س";   // change to your gym's currency
+    public const int LockerCount = 45;
 
     /// true  = insert sample members on the very first run (good for demos)
     /// false = start with a clean, empty database (production)
@@ -18,15 +19,16 @@ public class GymService : IDisposable
 
     public static readonly PlanOption[] Plans =
     [
-        new("حديد شهري", 1, 50_000m),
-        new("حديد + كارديو", 1, 75_000m),
-        new("3 شهور", 3, 135_000m),
-        new("6 شهور", 6, 250_000m),
+        new("حديد شهري", 1, 125_000m),
+        new("حديد + كارديو", 1, 150_000m),
+        new("3 شهور", 3, 340_000m),
+        new("6 شهور", 6, 625_000m),
     ];
 
     private readonly GymDbContext _db = new();
     private readonly List<Member> _members = new();
     private readonly List<Payment> _payments = new();
+    private readonly List<AttendanceRecord> _inside = new();   // sessions without a check-out (small, kept in memory)
 
     public event Action? Changed;
     public IReadOnlyList<Member> Members => _members;
@@ -36,6 +38,7 @@ public class GymService : IDisposable
     {
         _db.Database.EnsureCreated();   // creates gympro.db + tables on first run, no migrations needed
         LoadCache();
+        CloseStaleSessions();
         if (SeedDemoData && _members.Count == 0) SeedSampleData();
     }
 
@@ -129,6 +132,117 @@ public class GymService : IDisposable
         Changed?.Invoke();
     }
 
+    // ---------------- Attendance & lockers ----------------
+
+    /// Members currently inside the gym (no check-out yet).
+    public IReadOnlyList<AttendanceRecord> InsideNow => _inside;
+
+    /// Check a member in. lockerNumber (1..LockerCount) is optional; an occupied locker can be SHARED on purpose.
+    public AttendanceRecord CheckIn(Member member, int? lockerNumber)
+    {
+        if (lockerNumber is < 1 or > LockerCount)
+            throw new ArgumentOutOfRangeException(nameof(lockerNumber), $"رقم الخزانة يجب أن يكون بين 1 و {LockerCount}");
+
+        CloseStaleSessions();
+        if (_inside.Any(a => a.MemberId == member.Id))
+            throw new InvalidOperationException($"{member.Name} موجود داخل الصالة بالفعل");
+
+        var rec = new AttendanceRecord
+        {
+            MemberId = member.Id,
+            MemberName = member.Name,
+            Date = DateTime.Today,
+            CheckInTime = DateTime.Now,
+            LockerNumber = lockerNumber
+        };
+        try
+        {
+            _db.AttendanceRecords.Add(rec);
+            _db.SaveChanges();
+        }
+        catch
+        {
+            _db.Entry(rec).State = EntityState.Detached;
+            throw;
+        }
+
+        _inside.Add(rec);
+        Changed?.Invoke();
+        return rec;
+    }
+
+    /// Check out a single visit. Returns false if it was not found / already checked out.
+    public bool CheckOut(int attendanceId)
+    {
+        var rec = _inside.FirstOrDefault(a => a.Id == attendanceId);
+        if (rec is null) return false;
+
+        rec.CheckOutTime = DateTime.Now;
+        _db.SaveChanges();
+        _inside.Remove(rec);
+        Changed?.Invoke();
+        return true;
+    }
+
+    /// Key returned: checks out EVERYONE currently using this locker. Returns how many were checked out.
+    public int CheckOutLocker(int lockerNumber)
+    {
+        var users = _inside.Where(a => a.LockerNumber == lockerNumber).ToList();
+        if (users.Count == 0) return 0;
+
+        var now = DateTime.Now;
+        foreach (var u in users) u.CheckOutTime = now;
+        _db.SaveChanges();                       // one atomic save for all of them
+        foreach (var u in users) _inside.Remove(u);
+        Changed?.Invoke();
+        return users.Count;
+    }
+
+    /// Visits of one day, newest first.
+    public List<AttendanceRecord> GetAttendance(DateTime date)
+    {
+        var start = date.Date;
+        var end = start.AddDays(1);
+        return _db.AttendanceRecords
+            .Where(a => a.Date >= start && a.Date < end)
+            .OrderByDescending(a => a.CheckInTime)
+            .ToList();
+    }
+
+    public List<AttendanceRecord> GetTodayAttendance() => GetAttendance(DateTime.Today);
+
+    public int CountAttendance(DateTime date)
+    {
+        var start = date.Date;
+        var end = start.AddDays(1);
+        return _db.AttendanceRecords.Count(a => a.Date >= start && a.Date < end);
+    }
+
+    /// Locker occupancy map 1..LockerCount: a locker is occupied while at least one active visit uses it.
+    public IReadOnlyDictionary<int, IReadOnlyList<AttendanceRecord>> GetLockerMap()
+    {
+        var byLocker = _inside.Where(a => a.LockerNumber.HasValue).ToLookup(a => a.LockerNumber!.Value);
+        var map = new Dictionary<int, IReadOnlyList<AttendanceRecord>>();
+        for (int i = 1; i <= LockerCount; i++) map[i] = byLocker[i].ToList();
+        return map;
+    }
+
+    /// Visits left open on a previous day (someone forgot to check out) are closed at 23:59 of that day,
+    /// so their lockers do not stay "occupied" forever. Returns how many were closed.
+    public int CloseStaleSessions()
+    {
+        var stale = _inside.Where(a => a.Date.Date < DateTime.Today).ToList();
+        if (stale.Count == 0) return 0;
+
+        foreach (var s in stale)
+        {
+            s.CheckOutTime = s.Date.Date.AddDays(1).AddMinutes(-1);
+            _inside.Remove(s);
+        }
+        _db.SaveChanges();
+        return stale.Count;
+    }
+
     // ---------------- Internals ----------------
 
     private static Payment NewPayment(int memberId, decimal amount, string note) =>
@@ -138,8 +252,10 @@ public class GymService : IDisposable
     {
         _members.Clear();
         _payments.Clear();
+        _inside.Clear();
         _members.AddRange(_db.Members.OrderByDescending(m => m.Id));   // tracked entities, newest first
         _payments.AddRange(_db.Payments.OrderBy(p => p.Id));
+        _inside.AddRange(_db.AttendanceRecords.Where(a => a.CheckOutTime == null).OrderBy(a => a.CheckInTime));
     }
 
     private void SeedSampleData()
@@ -174,6 +290,24 @@ public class GymService : IDisposable
 
         foreach (var (m, paid) in added)
             if (paid) _db.Payments.Add(NewPayment(m.Id, PlanFor(m.Plan).Price, "اشتراك"));
+        _db.SaveChanges();
+
+        // Demo attendance for today: معتز and نوار share locker 7
+        void Visit(string card, int? locker, int inMinutesAgo, int? outMinutesAgo = null)
+        {
+            var m = added.First(x => x.Member.CardId == card).Member;
+            _db.AttendanceRecords.Add(new AttendanceRecord
+            {
+                MemberId = m.Id, MemberName = m.Name, Date = DateTime.Today, LockerNumber = locker,
+                CheckInTime = DateTime.Now.AddMinutes(-inMinutesAgo),
+                CheckOutTime = outMinutesAgo is { } o ? DateTime.Now.AddMinutes(-o) : null
+            });
+        }
+        Visit("1001", 7, 75);
+        Visit("1002", 7, 70);
+        Visit("1004", 12, 40);
+        Visit("1007", null, 25);
+        Visit("1005", 3, 150, 45);
         _db.SaveChanges();
 
         LoadCache();
@@ -234,6 +368,29 @@ public class GymService : IDisposable
         StyleHeader(wp.Row(1));
         wp.Columns().AdjustToContents();
 
+        var wa = wb.Worksheets.Add("الحضور");
+        wa.RightToLeft = true;
+        string[] head3 = ["#", "رقم المشترك", "الاسم", "التاريخ", "وقت الدخول", "وقت الخروج", "الخزانة"];
+        for (int i = 0; i < head3.Length; i++) wa.Cell(1, i + 1).Value = head3[i];
+        r = 2;
+        foreach (var a in _db.AttendanceRecords.AsNoTracking().OrderBy(a => a.Id).ToList())
+        {
+            wa.Cell(r, 1).Value = a.Id;
+            wa.Cell(r, 2).Value = a.MemberId;
+            wa.Cell(r, 3).Value = a.MemberName;
+            wa.Cell(r, 4).Value = a.Date;
+            wa.Cell(r, 5).Value = a.CheckInTime;
+            if (a.CheckOutTime is { } outTime) wa.Cell(r, 6).Value = outTime;
+            else wa.Cell(r, 6).Value = "داخل الصالة";
+            if (a.LockerNumber is { } locker) wa.Cell(r, 7).Value = locker;
+            r++;
+        }
+        wa.Column(4).Style.DateFormat.Format = "yyyy-mm-dd";
+        wa.Column(5).Style.DateFormat.Format = "hh:mm";
+        wa.Column(6).Style.DateFormat.Format = "hh:mm";
+        StyleHeader(wa.Row(1));
+        wa.Columns().AdjustToContents();
+
         wb.SaveAs(path);
     }
 
@@ -241,104 +398,5 @@ public class GymService : IDisposable
     {
         row.Style.Font.Bold = true;
         row.Style.Fill.BackgroundColor = XLColor.FromHtml("#FFB300");
-    }
-
-    public const int LockerCount = 45;
-
-    public IReadOnlyList<AttendanceRecord> InsideNow
-    {
-        get
-        {
-            using var db = new GymDbContext();
-            return db.AttendanceRecords
-                .Where(a => a.CheckOutTime == null)
-                .OrderByDescending(a => a.CheckInTime)
-                .ToList();
-        }
-    }
-
-    public List<AttendanceRecord> GetAttendance(DateTime date)
-    {
-        using var db = new GymDbContext();
-        var d = date.Date;
-        return db.AttendanceRecords
-            .Where(a => a.Date == d)
-            .OrderByDescending(a => a.CheckInTime)
-            .ToList();
-    }
-
-    public int CountAttendance(DateTime date)
-    {
-        using var db = new GymDbContext();
-        var d = date.Date;
-        return db.AttendanceRecords.Count(a => a.Date == d);
-    }
-
-    public IReadOnlyDictionary<int, IReadOnlyList<AttendanceRecord>> GetLockerMap()
-    {
-        var inside = InsideNow;
-        var dict = new Dictionary<int, IReadOnlyList<AttendanceRecord>>(LockerCount);
-        for (int i = 1; i <= LockerCount; i++)
-        {
-            dict[i] = inside.Where(a => a.LockerNumber == i).ToList();
-        }
-        return dict;
-    }
-
-    public void CheckIn(Member m, int? lockerNumber)
-    {
-        using var db = new GymDbContext();
-        if (db.AttendanceRecords.Any(a => a.MemberId == m.Id && a.CheckOutTime == null))
-            throw new InvalidOperationException($"{m.Name} موجود داخل الصالة حالياً!");
-
-        db.AttendanceRecords.Add(new AttendanceRecord
-        {
-            MemberId = m.Id,
-            MemberName = m.Name,
-            Date = DateTime.Today,
-            CheckInTime = DateTime.Now,
-            LockerNumber = lockerNumber
-        });
-        db.SaveChanges();
-        Changed?.Invoke();
-    }
-
-    public bool CheckOut(int attendanceId)
-    {
-        using var db = new GymDbContext();
-        var rec = db.AttendanceRecords.Find(attendanceId);
-        if (rec is null || rec.CheckOutTime is not null) return false;
-        rec.CheckOutTime = DateTime.Now;
-        db.SaveChanges();
-        Changed?.Invoke();
-        return true;
-    }
-
-    public int CheckOutLocker(int lockerNumber)
-    {
-        using var db = new GymDbContext();
-        var active = db.AttendanceRecords
-            .Where(a => a.LockerNumber == lockerNumber && a.CheckOutTime == null)
-            .ToList();
-        if (active.Count == 0) return 0;
-
-        var now = DateTime.Now;
-        foreach (var r in active) r.CheckOutTime = now;
-        db.SaveChanges();
-        Changed?.Invoke();
-        return active.Count;
-    }
-
-    public void CloseStaleSessions()
-    {
-        using var db = new GymDbContext();
-        var stale = db.AttendanceRecords
-            .Where(a => a.CheckOutTime == null && a.Date < DateTime.Today)
-            .ToList();
-        if (stale.Count == 0) return;
-
-        foreach (var r in stale)
-            r.CheckOutTime = r.Date.AddHours(23).AddMinutes(59);
-        db.SaveChanges();
     }
 }

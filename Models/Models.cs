@@ -45,15 +45,17 @@ public static class GenderExtensions
 {
     public static string ToArabic(this Gender g) => g == Gender.Female ? "أنثى" : "ذكر";
 }
+
 public class AttendanceRecord
 {
     public int Id { get; set; }
     public int MemberId { get; set; }
-    public string MemberName { get; set; } = "";
-    public DateTime Date { get; set; } = DateTime.Today;
+    public string MemberName { get; set; } = "";          // snapshot, so history survives member deletion
+    public DateTime Date { get; set; } = DateTime.Today;   // date of the visit
     public DateTime CheckInTime { get; set; } = DateTime.Now;
-    public DateTime? CheckOutTime { get; set; }
-    public int? LockerNumber { get; set; }
+    public DateTime? CheckOutTime { get; set; }            // null while the member is inside the gym
+    public int? LockerNumber { get; set; }                 // 1..45, null = no locker (several records may share one)
 
-    [NotMapped] public bool IsInside => CheckOutTime is null;
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool IsInside => CheckOutTime is null;
 }
