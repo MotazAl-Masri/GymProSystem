@@ -45,3 +45,15 @@ public static class GenderExtensions
 {
     public static string ToArabic(this Gender g) => g == Gender.Female ? "أنثى" : "ذكر";
 }
+public class AttendanceRecord
+{
+    public int Id { get; set; }
+    public int MemberId { get; set; }
+    public string MemberName { get; set; } = "";
+    public DateTime Date { get; set; } = DateTime.Today;
+    public DateTime CheckInTime { get; set; } = DateTime.Now;
+    public DateTime? CheckOutTime { get; set; }
+    public int? LockerNumber { get; set; }
+
+    [NotMapped] public bool IsInside => CheckOutTime is null;
+}

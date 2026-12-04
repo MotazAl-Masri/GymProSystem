@@ -1,4 +1,5 @@
 @implements IDisposable
+@using GymProSystem.Components
 @inject GymService Gym
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
@@ -24,13 +25,28 @@
                 </div>
             </MudStack>
 
+            <!-- Navigation Tabs -->
+            <MudButtonGroup Variant="Variant.Outlined" Color="Color.Primary" OverrideStyles="false" Class="mr-6">
+                <MudButton Variant="@(_tab == 0 ? Variant.Filled : Variant.Outlined)" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.People" OnClick="@(() => SwitchTab(0))">
+                    المشتركين
+                </MudButton>
+                <MudButton Variant="@(_tab == 1 ? Variant.Filled : Variant.Outlined)" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.MeetingRoom" OnClick="@(() => SwitchTab(1))">
+                    الحضور والخزائن (@Gym.InsideNow.Count)
+                </MudButton>
+            </MudButtonGroup>
+
             <MudSpacer />
 
-            <MudTextField @ref="_rfid" T="string" @bind-Value="_cardInput" Immediate="true" AutoFocus="true"
-                          OnKeyDown="OnCardKeyDown" Variant="Variant.Outlined" Margin="Margin.Dense"
-                          Style="width:360px" Placeholder="تسجيل دخول: امسح البطاقة أو اكتب الرقم ثم Enter"
-                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.CreditCard"
-                          AdornmentColor="Color.Primary" />
+            @if (_tab == 0)
+            {
+                <MudTextField @ref="_rfid" T="string" @bind-Value="_cardInput" Immediate="true" AutoFocus="true"
+                              OnKeyDown="OnCardKeyDown" Variant="Variant.Outlined" Margin="Margin.Dense"
+                              Style="width:340px" Placeholder="فحص سريع: امسح البطاقة أو اكتب الرقم ثم Enter"
+                              Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.CreditCard"
+                              AdornmentColor="Color.Primary" />
+            }
 
             <LiveClock />
 
@@ -48,189 +64,196 @@
         <MudMainContent Class="main-content">
             <MudContainer MaxWidth="MaxWidth.ExtraExtraLarge" Class="py-6">
 
-                <!-- ============ Check-in banner ============ -->
-                @if (_banner is not null)
+                @if (_tab == 0)
                 {
-                    <MudPaper Elevation="0" Class="@($"checkin-banner {_banner.Css} mb-5")">
-                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="4">
-                            <MudIcon Icon="@_banner.Icon" Style="font-size:56px" />
-                            <div style="flex:1">
-                                <MudText Typo="Typo.h5"><b>@_banner.Title</b></MudText>
-                                <MudText Typo="Typo.body1">@_banner.Message</MudText>
-                            </div>
-                            @if (_banner.Member is { Status: not MemberStatus.Active } bm)
-                            {
-                                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => RenewMember(bm))">تجديد (+شهر)</MudButton>
-                            }
-                            <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="DismissBanner" />
-                        </MudStack>
-                    </MudPaper>
-                }
+                    <!-- ============ Check-in banner ============ -->
+                    @if (_banner is not null)
+                    {
+                        <MudPaper Elevation="0" Class="@($"checkin-banner {_banner.Css} mb-5")">
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="4">
+                                <MudIcon Icon="@_banner.Icon" Style="font-size:56px" />
+                                <div style="flex:1">
+                                    <MudText Typo="Typo.h5"><b>@_banner.Title</b></MudText>
+                                    <MudText Typo="Typo.body1">@_banner.Message</MudText>
+                                </div>
+                                @if (_banner.Member is { Status: not MemberStatus.Active } bm)
+                                {
+                                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => RenewMember(bm))">تجديد (+شهر)</MudButton>
+                                }
+                                <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="DismissBanner" />
+                            </MudStack>
+                        </MudPaper>
+                    }
 
-                <!-- ============ Status donut + revenue ============ -->
-                @{
+                    <!-- ============ Status donut + revenue ============ -->
                     var segs = BuildSegs();
                     var total = Gym.Members.Count;
                     var shown = segs.Where(s => s.Count > 0).ToList();
                     double offset = 0;
-                }
-                <MudGrid Spacing="3" Class="mb-6">
-                    <MudItem xs="12" md="8">
-                        <div class="stat-card">
-                            <MudText Typo="Typo.subtitle1" Class="kpi-title mb-3">حالة المشتركين</MudText>
-                            <div class="donut-body">
-                                <div class="donut-wrap">
-                                    <svg viewBox="0 0 200 200" class="@SvgClass()">
-                                        <circle cx="100" cy="100" r="78" fill="none" class="donut-track" stroke-width="22" />
-                                        @foreach (var s in shown)
+
+                    <MudGrid Spacing="3" Class="mb-6">
+                        <MudItem xs="12" md="8">
+                            <div class="stat-card">
+                                <MudText Typo="Typo.subtitle1" Class="kpi-title mb-3">حالة المشتركين</MudText>
+                                <div class="donut-body">
+                                    <div class="donut-wrap">
+                                        <svg viewBox="0 0 200 200" class="@SvgClass()">
+                                            <circle cx="100" cy="100" r="78" fill="none" class="donut-track" stroke-width="22" />
+                                            @foreach (var s in shown)
+                                            {
+                                                var len = s.Count * Circ / total;
+                                                var gap = shown.Count > 1 ? 3 : 0;
+                                                var dash = Math.Max(len - gap, 0.5);
+                                                <circle class="@SegClass(s)" cx="100" cy="100" r="78" fill="none"
+                                                        stroke="@s.Hex" stroke-width="22"
+                                                        stroke-dasharray="@F(dash) @F(Circ - dash)"
+                                                        stroke-dashoffset="@F(-offset)"
+                                                        transform="rotate(-90 100 100)"
+                                                        @onclick="@(() => ToggleFilter(s.Filter))" />
+                                                offset += len;
+                                            }
+                                        </svg>
+                                        <div class="donut-center">
+                                            <div class="donut-total">@Gym.Members.Count</div>
+                                            <div class="donut-sub">إجمالي المشتركين</div>
+                                        </div>
+                                    </div>
+
+                                    <div class="donut-legend">
+                                        @foreach (var s in segs)
                                         {
-                                            var len = s.Count * Circ / total;
-                                            var gap = shown.Count > 1 ? 3 : 0;
-                                            var dash = Math.Max(len - gap, 0.5);
-                                            <circle class="@SegClass(s)" cx="100" cy="100" r="78" fill="none"
-                                                    stroke="@s.Hex" stroke-width="22"
-                                                    stroke-dasharray="@F(dash) @F(Circ - dash)"
-                                                    stroke-dashoffset="@F(-offset)"
-                                                    transform="rotate(-90 100 100)"
-                                                    @onclick="@(() => ToggleFilter(s.Filter))" />
-                                            offset += len;
+                                            <div class="@LegendClass(s)" style="@($"--c:{s.Hex}")" @onclick="@(() => ToggleFilter(s.Filter))">
+                                                <span class="legend-dot"></span>
+                                                <span class="legend-label">@s.Label</span>
+                                                <span class="legend-spacer"></span>
+                                                <span class="legend-count">@s.Count مشترك <span class="legend-pct">(@s.Pct%)</span></span>
+                                            </div>
                                         }
-                                    </svg>
-                                    <div class="donut-center">
-                                        <div class="donut-total">@Gym.Members.Count</div>
-                                        <div class="donut-sub">إجمالي المشتركين</div>
+                                        <MudText Typo="Typo.caption" Style="opacity:.5">اضغط على أي حالة لتصفية الجدول أدناه</MudText>
                                     </div>
                                 </div>
+                            </div>
+                        </MudItem>
 
-                                <div class="donut-legend">
-                                    @foreach (var s in segs)
-                                    {
-                                        <div class="@LegendClass(s)" style="@($"--c:{s.Hex}")" @onclick="@(() => ToggleFilter(s.Filter))">
-                                            <span class="legend-dot"></span>
-                                            <span class="legend-label">@s.Label</span>
-                                            <span class="legend-spacer"></span>
-                                            <span class="legend-count">@s.Count مشترك <span class="legend-pct">(@s.Pct%)</span></span>
-                                        </div>
-                                    }
-                                    <MudText Typo="Typo.caption" Style="opacity:.5">اضغط على أي حالة لتصفية الجدول أدناه</MudText>
+                        <MudItem xs="12" md="4">
+                            <div class="stat-card revenue-card" style="--accent:#40C4FF">
+                                <div class="revenue-top">
+                                    <div>
+                                        <MudText Typo="Typo.subtitle2" Class="kpi-title">إيرادات هذا الشهر</MudText>
+                                        <MudText Typo="Typo.h4" Class="kpi-value">@Gym.RevenueThisMonth.ToString("N0") <span class="currency">@GymService.Currency</span></MudText>
+                                        <MudText Typo="Typo.caption" Class="kpi-sub">من @MonthPayments.Count() دفعة</MudText>
+                                    </div>
+                                    <div class="kpi-icon"><MudIcon Icon="@Icons.Material.Filled.Payments" Style="font-size:34px" /></div>
+                                </div>
+                                <div class="mini-stats">
+                                    <div class="mini-stat">
+                                        <div class="mini-value">@AvgPayment.ToString("N0")</div>
+                                        <div class="mini-label">متوسط الدفعة</div>
+                                    </div>
+                                    <div class="mini-stat">
+                                        <div class="mini-value">@RenewalsToday</div>
+                                        <div class="mini-label">تجديدات اليوم</div>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
-                    </MudItem>
+                        </MudItem>
+                    </MudGrid>
 
-                    <MudItem xs="12" md="4">
-                        <div class="stat-card revenue-card" style="--accent:#40C4FF">
-                            <div class="revenue-top">
-                                <div>
-                                    <MudText Typo="Typo.subtitle2" Class="kpi-title">إيرادات هذا الشهر</MudText>
-                                    <MudText Typo="Typo.h4" Class="kpi-value">@Gym.RevenueThisMonth.ToString("N0") <span class="currency">@GymService.Currency</span></MudText>
-                                    <MudText Typo="Typo.caption" Class="kpi-sub">من @MonthPayments.Count() دفعة</MudText>
-                                </div>
-                                <div class="kpi-icon"><MudIcon Icon="@Icons.Material.Filled.Payments" Style="font-size:34px" /></div>
-                            </div>
-                            <div class="mini-stats">
-                                <div class="mini-stat">
-                                    <div class="mini-value">@AvgPayment.ToString("N0")</div>
-                                    <div class="mini-label">متوسط الدفعة</div>
-                                </div>
-                                <div class="mini-stat">
-                                    <div class="mini-value">@RenewalsToday</div>
-                                    <div class="mini-label">تجديدات اليوم</div>
-                                </div>
-                            </div>
-                        </div>
-                    </MudItem>
-                </MudGrid>
+                    <!-- ============ Members ============ -->
+                    <MudPaper Elevation="0" Class="section-card pa-5">
+                        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="3" Class="mb-4">
+                            <MudTextField @bind-Value="_search" Immediate="true" Clearable="true" Variant="Variant.Outlined"
+                                          Margin="Margin.Dense" Style="min-width:340px"
+                                          Placeholder="ابحث بالاسم أو الموبايل أو رقم البطاقة..."
+                                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
 
-                <!-- ============ Members ============ -->
-                <MudPaper Elevation="0" Class="section-card pa-5">
-                    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="3" Class="mb-4">
-                        <MudTextField @bind-Value="_search" Immediate="true" Clearable="true" Variant="Variant.Outlined"
-                                      Margin="Margin.Dense" Style="min-width:340px"
-                                      Placeholder="ابحث بالاسم أو الموبايل أو رقم البطاقة..."
-                                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
+                            @foreach (var (filter, label, color) in Filters)
+                            {
+                                <MudChip T="string" Color="@color"
+                                         Variant="@(_filter == filter ? Variant.Filled : Variant.Outlined)"
+                                         OnClick="@(() => _filter = filter)">@label (@CountFor(filter))</MudChip>
+                            }
 
-                        @foreach (var (filter, label, color) in Filters)
-                        {
-                            <MudChip T="string" Color="@color"
-                                     Variant="@(_filter == filter ? Variant.Filled : Variant.Outlined)"
-                                     OnClick="@(() => _filter = filter)">@label (@CountFor(filter))</MudChip>
-                        }
+                            <MudDivider Vertical="true" FlexItem="true" Style="height:28px" />
 
-                        <MudDivider Vertical="true" FlexItem="true" Style="height:28px" />
+                            @foreach (var (gf, glabel, gcolor, gicon) in GenderFilters)
+                            {
+                                <MudChip T="string" Color="@gcolor" Icon="@gicon"
+                                         Variant="@(_genderFilter == gf ? Variant.Filled : Variant.Outlined)"
+                                         OnClick="@(() => _genderFilter = gf)">@glabel (@CountForGender(gf))</MudChip>
+                            }
 
-                        @foreach (var (gf, glabel, gcolor, gicon) in GenderFilters)
-                        {
-                            <MudChip T="string" Color="@gcolor" Icon="@gicon"
-                                     Variant="@(_genderFilter == gf ? Variant.Filled : Variant.Outlined)"
-                                     OnClick="@(() => _genderFilter = gf)">@glabel (@CountForGender(gf))</MudChip>
-                        }
+                            <MudSpacer />
 
-                        <MudSpacer />
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.PersonAdd" OnClick="@(() => OpenMemberDialog(null))">
+                                مشترك جديد
+                            </MudButton>
+                        </MudStack>
 
-                        <MudButton Variant="Variant.Filled" Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.PersonAdd" OnClick="@(() => OpenMemberDialog(null))">
-                            مشترك جديد
-                        </MudButton>
-                    </MudStack>
+                        <MudTable T="Member" Items="@FilteredMembers" Hover="true" Elevation="0" Class="members-table"
+                                  Breakpoint="Breakpoint.Sm" RowsPerPage="10" RowClassFunc="@RowClass">
+                            <HeaderContent>
+                                <MudTh><MudTableSortLabel SortBy="new Func<Member, object>(x => x.Name)">الاسم</MudTableSortLabel></MudTh>
+                                <MudTh><MudTableSortLabel SortBy="new Func<Member, object>(x => x.Gender)">الجنس</MudTableSortLabel></MudTh>
+                                <MudTh>الموبايل</MudTh>
+                                <MudTh>رقم البطاقة</MudTh>
+                                <MudTh>نوع الاشتراك</MudTh>
+                                <MudTh><MudTableSortLabel SortBy="new Func<Member, object>(x => x.EndDate)">تاريخ الانتهاء</MudTableSortLabel></MudTh>
+                                <MudTh>الحالة</MudTh>
+                                <MudTh>إجراءات</MudTh>
+                            </HeaderContent>
+                            <RowTemplate>
+                                <MudTd DataLabel="الاسم">
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                        <MudAvatar Size="Size.Small" Variant="Variant.Outlined" Color="@StatusColor(context)">@Initial(context.Name)</MudAvatar>
+                                        <b>@context.Name</b>
+                                    </MudStack>
+                                </MudTd>
+                                <MudTd DataLabel="الجنس">
+                                    <span class="@GenderBadge(context.Gender)">
+                                        <MudIcon Icon="@GenderIcon(context.Gender)" Size="Size.Small" />
+                                        @context.Gender.ToArabic()
+                                    </span>
+                                </MudTd>
+                                <MudTd DataLabel="الموبايل"><span dir="ltr">@context.Phone</span></MudTd>
+                                <MudTd DataLabel="رقم البطاقة"><span dir="ltr">@(string.IsNullOrEmpty(context.CardId) ? "—" : context.CardId)</span></MudTd>
+                                <MudTd DataLabel="نوع الاشتراك">@context.Plan</MudTd>
+                                <MudTd DataLabel="تاريخ الانتهاء">
+                                    <span dir="ltr">@context.EndDate.ToString("yyyy-MM-dd")</span>
+                                    <MudText Typo="Typo.caption" Style="opacity:.6">@DaysText(context)</MudText>
+                                </MudTd>
+                                <MudTd DataLabel="الحالة">
+                                    <MudChip T="string" Size="Size.Small" Color="@StatusColor(context)">@StatusText(context)</MudChip>
+                                </MudTd>
+                                <MudTd DataLabel="إجراءات">
+                                    <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+                                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                                   StartIcon="@Icons.Material.Filled.Autorenew" OnClick="@(() => RenewMember(context))">تجديد (+شهر)</MudButton>
+                                        <MudTooltip Text="تعديل">
+                                            <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" OnClick="@(() => OpenMemberDialog(context))" />
+                                        </MudTooltip>
+                                        <MudTooltip Text="حذف">
+                                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => DeleteMember(context))" />
+                                        </MudTooltip>
+                                    </MudStack>
+                                </MudTd>
+                            </RowTemplate>
+                            <NoRecordsContent>
+                                <MudText Class="pa-6">لا توجد نتائج مطابقة</MudText>
+                            </NoRecordsContent>
+                            <PagerContent>
+                                <MudTablePager PageSizeOptions="new[] { 10, 25, 50 }" RowsPerPageString="عدد الصفوف:"
+                                               InfoFormat="{first_item}-{last_item} من {all_items}" />
+                            </PagerContent>
+                        </MudTable>
+                    </MudPaper>
+                }
+                else
+                {
+                    <AttendanceView />
+                }
 
-                    <MudTable T="Member" Items="@FilteredMembers" Hover="true" Elevation="0" Class="members-table"
-                              Breakpoint="Breakpoint.Sm" RowsPerPage="10" RowClassFunc="@RowClass">
-                        <HeaderContent>
-                            <MudTh><MudTableSortLabel SortBy="new Func<Member, object>(x => x.Name)">الاسم</MudTableSortLabel></MudTh>
-                            <MudTh><MudTableSortLabel SortBy="new Func<Member, object>(x => x.Gender)">الجنس</MudTableSortLabel></MudTh>
-                            <MudTh>الموبايل</MudTh>
-                            <MudTh>رقم البطاقة</MudTh>
-                            <MudTh>نوع الاشتراك</MudTh>
-                            <MudTh><MudTableSortLabel SortBy="new Func<Member, object>(x => x.EndDate)">تاريخ الانتهاء</MudTableSortLabel></MudTh>
-                            <MudTh>الحالة</MudTh>
-                            <MudTh>إجراءات</MudTh>
-                        </HeaderContent>
-                        <RowTemplate>
-                            <MudTd DataLabel="الاسم">
-                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                                    <MudAvatar Size="Size.Small" Variant="Variant.Outlined" Color="@StatusColor(context)">@Initial(context.Name)</MudAvatar>
-                                    <b>@context.Name</b>
-                                </MudStack>
-                            </MudTd>
-                            <MudTd DataLabel="الجنس">
-                                <span class="@GenderBadge(context.Gender)">
-                                    <MudIcon Icon="@GenderIcon(context.Gender)" Size="Size.Small" />
-                                    @context.Gender.ToArabic()
-                                </span>
-                            </MudTd>
-                            <MudTd DataLabel="الموبايل"><span dir="ltr">@context.Phone</span></MudTd>
-                            <MudTd DataLabel="رقم البطاقة"><span dir="ltr">@(string.IsNullOrEmpty(context.CardId) ? "—" : context.CardId)</span></MudTd>
-                            <MudTd DataLabel="نوع الاشتراك">@context.Plan</MudTd>
-                            <MudTd DataLabel="تاريخ الانتهاء">
-                                <span dir="ltr">@context.EndDate.ToString("yyyy-MM-dd")</span>
-                                <MudText Typo="Typo.caption" Style="opacity:.6">@DaysText(context)</MudText>
-                            </MudTd>
-                            <MudTd DataLabel="الحالة">
-                                <MudChip T="string" Size="Size.Small" Color="@StatusColor(context)">@StatusText(context)</MudChip>
-                            </MudTd>
-                            <MudTd DataLabel="إجراءات">
-                                <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
-                                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
-                                               StartIcon="@Icons.Material.Filled.Autorenew" OnClick="@(() => RenewMember(context))">تجديد (+شهر)</MudButton>
-                                    <MudTooltip Text="تعديل">
-                                        <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" OnClick="@(() => OpenMemberDialog(context))" />
-                                    </MudTooltip>
-                                    <MudTooltip Text="حذف">
-                                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => DeleteMember(context))" />
-                                    </MudTooltip>
-                                </MudStack>
-                            </MudTd>
-                        </RowTemplate>
-                        <NoRecordsContent>
-                            <MudText Class="pa-6">لا توجد نتائج مطابقة</MudText>
-                        </NoRecordsContent>
-                        <PagerContent>
-                            <MudTablePager PageSizeOptions="new[] { 10, 25, 50 }" RowsPerPageString="عدد الصفوف:"
-                                           InfoFormat="{first_item}-{last_item} من {all_items}" />
-                        </PagerContent>
-                    </MudTable>
-                </MudPaper>
             </MudContainer>
         </MudMainContent>
     </MudLayout>
@@ -239,6 +262,7 @@
 
 @code {
     // ---------- Theme: deep charcoal + amber/emerald ----------
+    private int _tab = 0; // 0 = المشتركين, 1 = الحضور والخزائن
     private readonly MudTheme _theme = new()
     {
         PaletteDark = new PaletteDark
@@ -272,7 +296,7 @@
     };
 
     // ---------- State ----------
-    private MudTextField<string> _rfid = default!;
+    private MudTextField<string>? _rfid;
     private string _cardInput = "";
     private string _search = "";
     private MemberFilter _filter = MemberFilter.All;
@@ -281,11 +305,20 @@
 
     private string ThemeClass => _isDarkMode ? "theme-dark" : "theme-light";
 
+    private void SwitchTab(int tab) => _tab = tab;
+
+    private async Task FocusRfidAsync()
+    {
+        if (_tab == 0 && _rfid is not null)
+            await _rfid.FocusAsync();
+    }
+
     private async Task ToggleTheme()
     {
         _isDarkMode = !_isDarkMode;
-        await _rfid.FocusAsync();   // keep the RFID field ready for the next card scan
+        await FocusRfidAsync();
     }
+
     private CheckInResult? _banner;
     private CancellationTokenSource? _bannerCts;
 
@@ -334,7 +367,6 @@
         var pcts = new int[3];
         if (total > 0)
         {
-            // largest-remainder rounding so the three percentages always add up to exactly 100
             var raw = counts.Select(c => c * 100.0 / total).ToArray();
             pcts = raw.Select(v => (int)Math.Floor(v)).ToArray();
             int rem = 100 - pcts.Sum();
@@ -371,7 +403,6 @@
     private int RenewalsToday =>
         Gym.Payments.Count(p => p.Date.Date == DateTime.Today && p.Note.StartsWith("تجديد"));
 
-    // Counts are cross-filtered: each chip group shows numbers for the other group's current selection
     private int CountFor(MemberFilter f) => Gym.Members.Count(m => MatchesFilter(m, f) && MatchesGender(m, _genderFilter));
     private int CountForGender(GenderFilter g) => Gym.Members.Count(m => MatchesFilter(m, _filter) && MatchesGender(m, g));
 
@@ -467,7 +498,7 @@
         }
 
         try { await JS.InvokeVoidAsync("gymBeep", kind); } catch { /* sound is optional */ }
-        await _rfid.FocusAsync();   // ready for the next card
+        await FocusRfidAsync();
     }
 
     private void ShowBanner(CheckInResult result)
@@ -525,7 +556,7 @@
                 Snackbar.Add("تم حفظ التعديلات", Severity.Info);
             }
         }
-        await _rfid.FocusAsync();
+        await FocusRfidAsync();
     }
 
     private async Task DeleteMember(Member m)
@@ -539,7 +570,7 @@
             Gym.DeleteMember(m);
             Snackbar.Add($"تم حذف {m.Name}", Severity.Warning);
         }
-        await _rfid.FocusAsync();
+        await FocusRfidAsync();
     }
 
     private void ExportExcel()
