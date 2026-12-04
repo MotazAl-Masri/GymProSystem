@@ -1,0 +1,512 @@
+@implements IDisposable
+@inject GymService Gym
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<MudThemeProvider Theme="_theme" IsDarkMode="true" />
+
+<MudRTLProvider RightToLeft="true">
+    @* Providers must live INSIDE the RTL provider, otherwise dialogs/popovers/snackbars render left-to-right *@
+    <MudPopoverProvider />
+    <MudDialogProvider />
+    <MudSnackbarProvider />
+
+    <MudLayout>
+        <!-- ============ Top app bar ============ -->
+        <MudAppBar Elevation="0" Class="gym-appbar">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
+                <div class="gym-logo"><MudIcon Icon="@Icons.Material.Filled.FitnessCenter" /></div>
+                <div>
+                    <MudText Typo="Typo.h6" Class="app-title">نظام إدارة نادي هندسة الأجسام</MudText>
+                    <MudText Typo="Typo.caption" Style="opacity:.6">GymProSystem</MudText>
+                </div>
+            </MudStack>
+
+            <MudSpacer />
+
+            <MudTextField @ref="_rfid" T="string" @bind-Value="_cardInput" Immediate="true" AutoFocus="true"
+                          OnKeyDown="OnCardKeyDown" Variant="Variant.Outlined" Margin="Margin.Dense"
+                          Style="width:360px" Placeholder="تسجيل دخول: امسح البطاقة أو اكتب الرقم ثم Enter"
+                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.CreditCard"
+                          AdornmentColor="Color.Primary" />
+
+            <LiveClock />
+
+            <MudButton Variant="Variant.Filled" Color="Color.Secondary"
+                       StartIcon="@Icons.Material.Filled.FileDownload" OnClick="ExportExcel">
+                تصدير إكسل (Backup)
+            </MudButton>
+        </MudAppBar>
+
+        <MudMainContent Class="main-content">
+            <MudContainer MaxWidth="MaxWidth.ExtraExtraLarge" Class="py-6">
+
+                <!-- ============ Check-in banner ============ -->
+                @if (_banner is not null)
+                {
+                    <MudPaper Elevation="0" Class="@($"checkin-banner {_banner.Css} mb-5")">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="4">
+                            <MudIcon Icon="@_banner.Icon" Style="font-size:56px" />
+                            <div style="flex:1">
+                                <MudText Typo="Typo.h5"><b>@_banner.Title</b></MudText>
+                                <MudText Typo="Typo.body1">@_banner.Message</MudText>
+                            </div>
+                            @if (_banner.Member is { Status: not MemberStatus.Active } bm)
+                            {
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => RenewMember(bm))">تجديد (+شهر)</MudButton>
+                            }
+                            <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="DismissBanner" />
+                        </MudStack>
+                    </MudPaper>
+                }
+
+                <!-- ============ Status donut + revenue ============ -->
+                @{
+                    var segs = BuildSegs();
+                    var total = Gym.Members.Count;
+                    var shown = segs.Where(s => s.Count > 0).ToList();
+                    double offset = 0;
+                }
+                <MudGrid Spacing="3" Class="mb-6">
+                    <MudItem xs="12" md="8">
+                        <div class="stat-card">
+                            <MudText Typo="Typo.subtitle1" Class="kpi-title mb-3">حالة المشتركين</MudText>
+                            <div class="donut-body">
+                                <div class="donut-wrap">
+                                    <svg viewBox="0 0 200 200" class="@SvgClass()">
+                                        <circle cx="100" cy="100" r="78" fill="none" stroke="#262B33" stroke-width="22" />
+                                        @foreach (var s in shown)
+                                        {
+                                            var len = s.Count * Circ / total;
+                                            var gap = shown.Count > 1 ? 3 : 0;
+                                            var dash = Math.Max(len - gap, 0.5);
+                                            <circle class="@SegClass(s)" cx="100" cy="100" r="78" fill="none"
+                                                    stroke="@s.Hex" stroke-width="22"
+                                                    stroke-dasharray="@F(dash) @F(Circ - dash)"
+                                                    stroke-dashoffset="@F(-offset)"
+                                                    transform="rotate(-90 100 100)"
+                                                    @onclick="@(() => ToggleFilter(s.Filter))" />
+                                            offset += len;
+                                        }
+                                    </svg>
+                                    <div class="donut-center">
+                                        <div class="donut-total">@Gym.Members.Count</div>
+                                        <div class="donut-sub">إجمالي المشتركين</div>
+                                    </div>
+                                </div>
+
+                                <div class="donut-legend">
+                                    @foreach (var s in segs)
+                                    {
+                                        <div class="@LegendClass(s)" style="@($"--c:{s.Hex}")" @onclick="@(() => ToggleFilter(s.Filter))">
+                                            <span class="legend-dot"></span>
+                                            <span class="legend-label">@s.Label</span>
+                                            <span class="legend-spacer"></span>
+                                            <span class="legend-count">@s.Count مشترك <span class="legend-pct">(@s.Pct%)</span></span>
+                                        </div>
+                                    }
+                                    <MudText Typo="Typo.caption" Style="opacity:.5">اضغط على أي حالة لتصفية الجدول أدناه</MudText>
+                                </div>
+                            </div>
+                        </div>
+                    </MudItem>
+
+                    <MudItem xs="12" md="4">
+                        <div class="stat-card revenue-card" style="--accent:#40C4FF">
+                            <div class="revenue-top">
+                                <div>
+                                    <MudText Typo="Typo.subtitle2" Class="kpi-title">إيرادات هذا الشهر</MudText>
+                                    <MudText Typo="Typo.h4" Class="kpi-value">@Gym.RevenueThisMonth.ToString("N0") <span class="currency">@GymService.Currency</span></MudText>
+                                    <MudText Typo="Typo.caption" Class="kpi-sub">من @MonthPayments.Count() دفعة</MudText>
+                                </div>
+                                <div class="kpi-icon"><MudIcon Icon="@Icons.Material.Filled.Payments" Style="font-size:34px" /></div>
+                            </div>
+                            <div class="mini-stats">
+                                <div class="mini-stat">
+                                    <div class="mini-value">@AvgPayment.ToString("N0")</div>
+                                    <div class="mini-label">متوسط الدفعة</div>
+                                </div>
+                                <div class="mini-stat">
+                                    <div class="mini-value">@RenewalsToday</div>
+                                    <div class="mini-label">تجديدات اليوم</div>
+                                </div>
+                            </div>
+                        </div>
+                    </MudItem>
+                </MudGrid>
+
+                <!-- ============ Members ============ -->
+                <MudPaper Elevation="0" Class="section-card pa-5">
+                    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="3" Class="mb-4">
+                        <MudTextField @bind-Value="_search" Immediate="true" Clearable="true" Variant="Variant.Outlined"
+                                      Margin="Margin.Dense" Style="min-width:340px"
+                                      Placeholder="ابحث بالاسم أو الموبايل أو رقم البطاقة..."
+                                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
+
+                        @foreach (var (filter, label, color) in Filters)
+                        {
+                            <MudChip T="string" Color="@color"
+                                     Variant="@(_filter == filter ? Variant.Filled : Variant.Outlined)"
+                                     OnClick="@(() => _filter = filter)">@label (@CountFor(filter))</MudChip>
+                        }
+
+                        <MudSpacer />
+
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.PersonAdd" OnClick="@(() => OpenMemberDialog(null))">
+                            مشترك جديد
+                        </MudButton>
+                    </MudStack>
+
+                    <MudTable T="Member" Items="@FilteredMembers" Hover="true" Elevation="0" Class="members-table"
+                              Breakpoint="Breakpoint.Sm" RowsPerPage="10" RowClassFunc="@RowClass">
+                        <HeaderContent>
+                            <MudTh><MudTableSortLabel SortBy="new Func<Member, object>(x => x.Name)">الاسم</MudTableSortLabel></MudTh>
+                            <MudTh>الموبايل</MudTh>
+                            <MudTh>رقم البطاقة</MudTh>
+                            <MudTh>نوع الاشتراك</MudTh>
+                            <MudTh><MudTableSortLabel SortBy="new Func<Member, object>(x => x.EndDate)">تاريخ الانتهاء</MudTableSortLabel></MudTh>
+                            <MudTh>الحالة</MudTh>
+                            <MudTh>إجراءات</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="الاسم">
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                                    <MudAvatar Size="Size.Small" Variant="Variant.Outlined" Color="@StatusColor(context)">@Initial(context.Name)</MudAvatar>
+                                    <b>@context.Name</b>
+                                </MudStack>
+                            </MudTd>
+                            <MudTd DataLabel="الموبايل"><span dir="ltr">@context.Phone</span></MudTd>
+                            <MudTd DataLabel="رقم البطاقة"><span dir="ltr">@(string.IsNullOrEmpty(context.CardId) ? "—" : context.CardId)</span></MudTd>
+                            <MudTd DataLabel="نوع الاشتراك">@context.Plan</MudTd>
+                            <MudTd DataLabel="تاريخ الانتهاء">
+                                <span dir="ltr">@context.EndDate.ToString("yyyy-MM-dd")</span>
+                                <MudText Typo="Typo.caption" Style="opacity:.6">@DaysText(context)</MudText>
+                            </MudTd>
+                            <MudTd DataLabel="الحالة">
+                                <MudChip T="string" Size="Size.Small" Color="@StatusColor(context)">@StatusText(context)</MudChip>
+                            </MudTd>
+                            <MudTd DataLabel="إجراءات">
+                                <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+                                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                                               StartIcon="@Icons.Material.Filled.Autorenew" OnClick="@(() => RenewMember(context))">تجديد (+شهر)</MudButton>
+                                    <MudTooltip Text="تعديل">
+                                        <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" OnClick="@(() => OpenMemberDialog(context))" />
+                                    </MudTooltip>
+                                    <MudTooltip Text="حذف">
+                                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => DeleteMember(context))" />
+                                    </MudTooltip>
+                                </MudStack>
+                            </MudTd>
+                        </RowTemplate>
+                        <NoRecordsContent>
+                            <MudText Class="pa-6">لا توجد نتائج مطابقة</MudText>
+                        </NoRecordsContent>
+                        <PagerContent>
+                            <MudTablePager PageSizeOptions="new[] { 10, 25, 50 }" RowsPerPageString="عدد الصفوف:"
+                                           InfoFormat="{first_item}-{last_item} من {all_items}" />
+                        </PagerContent>
+                    </MudTable>
+                </MudPaper>
+            </MudContainer>
+        </MudMainContent>
+    </MudLayout>
+</MudRTLProvider>
+
+@code {
+    // ---------- Theme: deep charcoal + amber/emerald ----------
+    private readonly MudTheme _theme = new()
+    {
+        PaletteDark = new PaletteDark
+        {
+            Primary = "#FFB300", PrimaryContrastText = "#111111",
+            Secondary = "#00E676", SecondaryContrastText = "#06210F",
+            Success = "#00E676", Warning = "#FFB300", Error = "#FF5252", Info = "#40C4FF",
+            Background = "#0D0F12", Surface = "#171A1F",
+            AppbarBackground = "#12151A", AppbarText = "#F5F5F5",
+            TextPrimary = "#F5F5F5", TextSecondary = "#9AA0A6",
+            Divider = "#262B33", TableLines = "#262B33", LinesDefault = "#262B33"
+        },
+        LayoutProperties = new LayoutProperties { DefaultBorderRadius = "14px" }
+    };
+
+    // ---------- State ----------
+    private MudTextField<string> _rfid = default!;
+    private string _cardInput = "";
+    private string _search = "";
+    private MemberFilter _filter = MemberFilter.All;
+    private CheckInResult? _banner;
+    private CancellationTokenSource? _bannerCts;
+
+    private sealed record CheckInResult(string Css, string Icon, string Title, string Message, Member? Member);
+
+    private static readonly (MemberFilter Filter, string Label, Color Color)[] Filters =
+    {
+        (MemberFilter.All, "الكل", Color.Default),
+        (MemberFilter.Active, "ساري", Color.Success),
+        (MemberFilter.ExpiringSoon, "ينتهي قريباً", Color.Warning),
+        (MemberFilter.Expired, "منتهي", Color.Error),
+    };
+
+    protected override void OnInitialized() => Gym.Changed += OnGymChanged;
+    private void OnGymChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Gym.Changed -= OnGymChanged;
+        _bannerCts?.Cancel();
+        _bannerCts?.Dispose();
+    }
+
+    // ---------- KPIs / filtering ----------
+    private int ActiveCount => Gym.Members.Count(m => m.Status == MemberStatus.Active);
+    private int ExpiringCount => Gym.Members.Count(m => m.Status == MemberStatus.ExpiringSoon);
+    private int ExpiredCount => Gym.Members.Count(m => !m.IsActive);
+
+    // ---------- Donut chart ----------
+    private const double Circ = 2 * Math.PI * 78;   // circumference for r = 78
+    private static string F(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+
+    private sealed record Seg(MemberFilter Filter, string Label, string Hex, int Count, int Pct);
+
+    private Seg[] BuildSegs()
+    {
+        int[] counts = [ActiveCount, ExpiringCount, ExpiredCount];
+        int total = counts.Sum();
+        var pcts = new int[3];
+        if (total > 0)
+        {
+            // largest-remainder rounding so the three percentages always add up to exactly 100
+            var raw = counts.Select(c => c * 100.0 / total).ToArray();
+            pcts = raw.Select(v => (int)Math.Floor(v)).ToArray();
+            int rem = 100 - pcts.Sum();
+            foreach (var i in Enumerable.Range(0, 3).OrderByDescending(i => raw[i] - pcts[i]).Take(rem))
+                pcts[i]++;
+        }
+        return
+        [
+            new(MemberFilter.Active, "ساري", "#00E676", counts[0], pcts[0]),
+            new(MemberFilter.ExpiringSoon, "ينتهي قريباً", "#FFB300", counts[1], pcts[1]),
+            new(MemberFilter.Expired, "منتهي الاشتراك", "#FF5252", counts[2], pcts[2]),
+        ];
+    }
+
+    private void ToggleFilter(MemberFilter f) => _filter = _filter == f ? MemberFilter.All : f;
+
+    private string SvgClass() => _filter == MemberFilter.All ? "donut-svg" : "donut-svg has-filter";
+    private string SegClass(Seg s) => _filter == s.Filter ? "donut-seg sel" : "donut-seg";
+    private string LegendClass(Seg s) => _filter == s.Filter ? "legend-row sel" : "legend-row";
+
+    // ---------- Revenue card extras ----------
+    private IEnumerable<Payment> MonthPayments =>
+        Gym.Payments.Where(p => p.Date.Year == DateTime.Today.Year && p.Date.Month == DateTime.Today.Month);
+
+    private decimal AvgPayment
+    {
+        get
+        {
+            var list = MonthPayments.ToList();
+            return list.Count == 0 ? 0 : list.Sum(p => p.Amount) / list.Count;
+        }
+    }
+
+    private int RenewalsToday =>
+        Gym.Payments.Count(p => p.Date.Date == DateTime.Today && p.Note.StartsWith("تجديد"));
+
+    private int CountFor(MemberFilter f) => Gym.Members.Count(m => MatchesFilter(m, f));
+
+    private static bool MatchesFilter(Member m, MemberFilter f) => f switch
+    {
+        MemberFilter.Active => m.Status == MemberStatus.Active,
+        MemberFilter.ExpiringSoon => m.Status == MemberStatus.ExpiringSoon,
+        MemberFilter.Expired => !m.IsActive,
+        _ => true
+    };
+
+    private IEnumerable<Member> FilteredMembers
+    {
+        get
+        {
+            var q = _search?.Trim();
+            return Gym.Members.Where(m => MatchesFilter(m, _filter) &&
+                (string.IsNullOrEmpty(q)
+                 || m.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                 || m.Phone.Contains(q)
+                 || m.CardId.Contains(q, StringComparison.OrdinalIgnoreCase)));
+        }
+    }
+
+    // ---------- Row helpers ----------
+    private static string RowClass(Member m, int _) => m.IsActive ? "" : "row-expired";
+    private static string Initial(string name) => string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[..1];
+
+    private static Color StatusColor(Member m) => m.Status switch
+    {
+        MemberStatus.Active => Color.Success,
+        MemberStatus.ExpiringSoon => Color.Warning,
+        _ => Color.Error
+    };
+
+    private static string StatusText(Member m) => m.Status switch
+    {
+        MemberStatus.Active => "ساري",
+        MemberStatus.ExpiringSoon => "ينتهي قريباً",
+        _ => "منتهي"
+    };
+
+    private static string DaysText(Member m) =>
+        m.DaysLeft > 0 ? $"متبقي {m.DaysLeft} يوم" :
+        m.DaysLeft == 0 ? "ينتهي اليوم" : $"منذ {-m.DaysLeft} يوم";
+
+    // ---------- RFID check-in ----------
+    private async Task OnCardKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key is "Enter" or "NumpadEnter") await CheckInAsync();
+    }
+
+    private async Task CheckInAsync()
+    {
+        var code = _cardInput?.Trim();
+        _cardInput = string.Empty;
+        if (string.IsNullOrEmpty(code)) return;
+
+        var m = Gym.FindByCard(code);
+        string kind;
+
+        if (m is null)
+        {
+            kind = "bad";
+            ShowBanner(new("bad", Icons.Material.Filled.Cancel, "بطاقة غير معروفة", $"الرقم ({code}) غير مسجّل في النظام", null));
+        }
+        else if (m.Status == MemberStatus.Expired)
+        {
+            kind = "bad";
+            ShowBanner(new("bad", Icons.Material.Filled.Cancel, $"{m.Name} — الاشتراك منتهي",
+                $"انتهى منذ {-m.DaysLeft} يوم، يرجى التجديد قبل الدخول", m));
+        }
+        else if (m.Status == MemberStatus.ExpiringSoon)
+        {
+            kind = "warn";
+            ShowBanner(new("warn", Icons.Material.Filled.Warning, $"أهلاً {m.Name} — اشتراكك ينتهي قريباً",
+                $"{DaysText(m)} (حتى {m.EndDate:yyyy-MM-dd})", m));
+        }
+        else
+        {
+            kind = "ok";
+            ShowBanner(new("ok", Icons.Material.Filled.CheckCircle, $"أهلاً {m.Name}",
+                $"اشتراكك ساري حتى {m.EndDate:yyyy-MM-dd} ({DaysText(m)})", m));
+        }
+
+        try { await JS.InvokeVoidAsync("gymBeep", kind); } catch { /* sound is optional */ }
+        await _rfid.FocusAsync();   // ready for the next card
+    }
+
+    private void ShowBanner(CheckInResult result)
+    {
+        _bannerCts?.Cancel();
+        _bannerCts = new CancellationTokenSource();
+        _banner = result;
+        _ = AutoHideBanner(_bannerCts.Token);
+    }
+
+    private async Task AutoHideBanner(CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(7000, token);
+            _banner = null;
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private void DismissBanner()
+    {
+        _bannerCts?.Cancel();
+        _banner = null;
+    }
+
+    // ---------- Actions ----------
+    private void RenewMember(Member m)
+    {
+        Gym.Renew(m);
+        if (_banner?.Member == m) DismissBanner();
+        Snackbar.Add($"تم تجديد اشتراك {m.Name} لمدة شهر (حتى {m.EndDate:yyyy-MM-dd})", Severity.Success);
+    }
+
+    private async Task OpenMemberDialog(Member? existing)
+    {
+        var parameters = new DialogParameters<MemberDialog> { { x => x.Existing, existing } };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true };
+
+        var dialog = await DialogService.ShowAsync<MemberDialog>(
+            existing is null ? "إضافة مشترك جديد" : "تعديل بيانات المشترك", parameters, options);
+        var result = await dialog.Result;
+
+        if (result is { Canceled: false, Data: Member edited })
+        {
+            if (existing is null)
+            {
+                Gym.AddMember(edited);
+                Snackbar.Add($"تمت إضافة {edited.Name}", Severity.Success);
+            }
+            else
+            {
+                Gym.UpdateMember(existing, edited);
+                Snackbar.Add("تم حفظ التعديلات", Severity.Info);
+            }
+        }
+        await _rfid.FocusAsync();
+    }
+
+    private async Task DeleteMember(Member m)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "حذف مشترك", $"هل أنت متأكد من حذف {m.Name}؟ لا يمكن التراجع.",
+            yesText: "حذف", cancelText: "إلغاء");
+
+        if (confirmed == true)
+        {
+            Gym.DeleteMember(m);
+            Snackbar.Add($"تم حذف {m.Name}", Severity.Warning);
+        }
+        await _rfid.FocusAsync();
+    }
+
+    private void ExportExcel()
+    {
+        try
+        {
+            using var dlg = new System.Windows.Forms.SaveFileDialog
+            {
+                Title = "حفظ النسخة الاحتياطية",
+                Filter = "Excel Workbook (*.xlsx)|*.xlsx",
+                DefaultExt = "xlsx",
+                AddExtension = true,
+                OverwritePrompt = true,
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
+                FileName = $"GymBackup_{DateTime.Now:yyyyMMdd_HHmm}.xlsx"
+            };
+
+            if (dlg.ShowDialog(System.Windows.Forms.Form.ActiveForm) != System.Windows.Forms.DialogResult.OK)
+                return;
+
+            var path = dlg.FileName;
+            Gym.ExportToExcel(path);
+
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"/select,\"{path}\"",
+                UseShellExecute = true
+            });
+
+            Snackbar.Add($"تم حفظ النسخة الاحتياطية: {Path.GetFileName(path)}", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"فشل التصدير: {ex.Message}", Severity.Error);
+        }
+    }
+}

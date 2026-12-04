@@ -1,0 +1,19 @@
+<MudPaper Elevation="0" Class="kpi-card" Style="@($"--accent:{Accent};")">
+    <div>
+        <MudText Typo="Typo.subtitle2" Class="kpi-title">@Title</MudText>
+        <MudText Typo="Typo.h4" Class="kpi-value">@Value</MudText>
+        @if (!string.IsNullOrEmpty(Subtitle))
+        {
+            <MudText Typo="Typo.caption" Class="kpi-sub">@Subtitle</MudText>
+        }
+    </div>
+    <div class="kpi-icon"><MudIcon Icon="@Icon" Style="font-size:34px" /></div>
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string Value { get; set; } = "";
+    [Parameter, EditorRequired] public string Icon { get; set; } = "";
+    [Parameter] public string Accent { get; set; } = "#FFB300";
+    [Parameter] public string? Subtitle { get; set; }
+}
