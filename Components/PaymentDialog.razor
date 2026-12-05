@@ -1,0 +1,93 @@
+@inject GymService Gym
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="3" Class="pt-2">
+            @if (Mode == PaymentMode.Renew)
+            {
+                <MudText>قيمة التجديد (شهر): <b>@Due.ToString("N0") @GymService.Currency</b></MudText>
+                @if (Member.RemainingAmount > 0)
+                {
+                    <MudText Typo="Typo.body2" Style="opacity:.75">عليه مبلغ سابق: @Member.RemainingAmount.ToString("N0") @GymService.Currency</MudText>
+                }
+            }
+            else
+            {
+                <MudText>المتبقي على <b>@Member.Name</b>: <b>@Due.ToString("N0") @GymService.Currency</b></MudText>
+            }
+
+            <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2">
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Filled" Color="Color.Info"
+                         OnClick="@(() => _paid = Due)">المبلغ كامل</MudChip>
+                @foreach (var amount in Presets)
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                             OnClick="@(() => _paid = amount)">@amount.ToString("N0")</MudChip>
+                }
+            </MudStack>
+
+            <MudNumericField T="decimal" @bind-Value="_paid" Immediate="true" Min="0m" HideSpinButtons="true"
+                             Variant="Variant.Outlined" Label="@($"المبلغ المدفوع الآن ({GymService.Currency})")"
+                             Error="@(ErrorText is not null)" ErrorText="@ErrorText" />
+
+            <MudText Typo="Typo.body2">
+                سيبقى عليه بعد الدفع: <b class="debt-text">@Math.Max(Left, 0).ToString("N0") @GymService.Currency</b>
+            </MudText>
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">إلغاء</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(ErrorText is not null)" OnClick="Confirm">تأكيد</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Member Member { get; set; } = default!;
+    [Parameter] public PaymentMode Mode { get; set; }
+
+    private decimal _paid;
+
+    private decimal Due
+    {
+        get
+        {
+            if (Mode == PaymentMode.Installment) return Member.RemainingAmount;
+            var plan = GymService.PlanFor(Member.Plan);
+            return plan.Price / plan.Months;       // price of one month
+        }
+    }
+
+    private decimal Left => Mode == PaymentMode.Renew
+        ? Member.RemainingAmount + Due - _paid
+        : Member.RemainingAmount - _paid;
+
+    private IEnumerable<decimal> Presets => new decimal[] { 25_000, 50_000, 100_000 }.Where(a => a < Due);
+
+    private string? ErrorText =>
+        _paid > Due ? "المبلغ أكبر من المطلوب" :
+        _paid < 0 ? "المبلغ لا يمكن أن يكون سالباً" :
+        Mode == PaymentMode.Installment && _paid <= 0 ? "اكتب مبلغاً أكبر من صفر" : null;
+
+    protected override void OnInitialized() => _paid = Due;
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private void Confirm()
+    {
+        if (ErrorText is not null) return;
+        MudDialog.Close(DialogResult.Ok(_paid));
+    }
+
+    /// Shows the dialog; returns the amount paid now, or null if cancelled.
+    public static async Task<decimal?> ShowAsync(IDialogService dialogs, Member member, PaymentMode mode)
+    {
+        var parameters = new DialogParameters<PaymentDialog> { { x => x.Member, member }, { x => x.Mode, mode } };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true };
+        var title = mode == PaymentMode.Renew ? $"تجديد اشتراك {member.Name}" : $"تسديد دفعة — {member.Name}";
+
+        var dialog = await dialogs.ShowAsync<PaymentDialog>(title, parameters, options);
+        var result = await dialog.Result;
+        return result is { Canceled: false, Data: decimal d } ? d : null;
+    }
+}

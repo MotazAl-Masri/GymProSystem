@@ -115,6 +115,7 @@
         .mini-stat { flex:1; }
         .mini-value { font-size:18px; font-weight:700; font-variant-numeric:tabular-nums; }
         .mini-label { font-size:12px; opacity:.6; }
+        .mini-stat.debt .mini-value, .debt-text { color:color-mix(in srgb, #40C4FF 65%, var(--gym-text)); }
 
         /* Gender */
         .gender-toggle { display:flex; gap:12px; }
@@ -124,6 +125,8 @@
         .gender-opt.female { --g:#F48FB1; }
         .gender-opt:hover { background:color-mix(in srgb, var(--g) 10%, transparent); }
         .gender-opt.sel { border-color:var(--g); color:var(--g); background:color-mix(in srgb, var(--g) 20%, transparent); }
+        .gender-opt.ok { --g:#00E676; }
+        .gender-opt.warn { --g:#FFB300; }
         .gender-badge { --g:#40C4FF; display:inline-flex; align-items:center; gap:4px; padding:2px 10px 2px 8px;
             border-radius:999px; font-size:13px; font-weight:600; color:var(--g);
             background:color-mix(in srgb, var(--g) 14%, transparent); border:1px solid color-mix(in srgb, var(--g) 35%, transparent); }

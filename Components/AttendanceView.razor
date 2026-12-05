@@ -1,6 +1,7 @@
 @implements IDisposable
 @inject GymService Gym
 @inject ISnackbar Snackbar
+@inject IDialogService DialogService
 @inject IJSRuntime JS
 
 <!-- ============ KPIs ============ -->
@@ -119,6 +120,16 @@
             </MudAlert>
         }
 
+        if (_selected.RemainingAmount > 0)
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Filled" Class="mt-4">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
+                    <span>باقي على <b>@_selected.Name</b> مبلغ <b>@_selected.RemainingAmount.ToString("N0") @GymService.Currency</b></span>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Inherit" OnClick="PaySelected">تسديد دفعة</MudButton>
+                </MudStack>
+            </MudAlert>
+        }
+
         if (IsInside(_selected))
         {
             <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Class="mt-4">
@@ -202,6 +213,8 @@
                        Margin="Margin.Dense" PickerVariant="PickerVariant.Dialog" Style="max-width:220px" />
         <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@(_date?.Date == DateTime.Today)"
                    OnClick="GoToday">اليوم</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Secondary" StartIcon="@Icons.Material.Filled.FileDownload"
+                   OnClick="ExportAttendanceAsync">تصدير سجل الحضور (Excel)</MudButton>
     </MudStack>
 
     <MudTable T="AttendanceRecord" Items="@_dayRecords" Hover="true" Elevation="0" Class="members-table"
@@ -414,11 +427,31 @@
         }
     }
 
-    private void RenewSelected()
+    private async Task RenewSelected()
     {
         if (_selected is null) return;
-        Gym.Renew(_selected);
+        var paid = await PaymentDialog.ShowAsync(DialogService, _selected, PaymentMode.Renew);
+        if (paid is null) return;
+
+        Gym.Renew(_selected, 1, paid);
         Snackbar.Add($"تم تجديد اشتراك {_selected.Name} (حتى {_selected.EndDate:yyyy-MM-dd})", Severity.Success);
+    }
+
+    private async Task PaySelected()
+    {
+        if (_selected is null) return;
+        var paid = await PaymentDialog.ShowAsync(DialogService, _selected, PaymentMode.Installment);
+        if (paid is null) return;
+
+        try
+        {
+            Gym.PayInstallment(_selected, paid.Value);
+            Snackbar.Add($"تم تسجيل دفعة {paid.Value:N0} من {_selected.Name}", Severity.Success);
+        }
+        catch (InvalidOperationException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
     }
 
     private async Task ReturnKeyAsync(int n)
@@ -442,6 +475,50 @@
     }
 
     private void GoToday() => OnDateChanged(DateTime.Today);
+
+    // ---------- Export attendance for a date range ----------
+    private async Task ExportAttendanceAsync()
+    {
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true };
+        var dialog = await DialogService.ShowAsync<AttendanceExportDialog>("تصدير سجل الحضور", options);
+        var result = await dialog.Result;
+        if (result is not { Canceled: false, Data: ExportRange range }) return;
+
+        if (Gym.CountAttendance(range.From, range.To) == 0)
+        {
+            Snackbar.Add("لا يوجد حضور مسجّل في هذه الفترة", Severity.Warning);
+            return;
+        }
+
+        try
+        {
+            using var dlg = new System.Windows.Forms.SaveFileDialog
+            {
+                Title = "حفظ سجل الحضور",
+                Filter = "Excel Workbook (*.xlsx)|*.xlsx",
+                DefaultExt = "xlsx",
+                AddExtension = true,
+                OverwritePrompt = true,
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
+                FileName = $"GymAttendance_{range.From:yyyyMMdd}_{range.To:yyyyMMdd}.xlsx"
+            };
+            if (dlg.ShowDialog(System.Windows.Forms.Form.ActiveForm) != System.Windows.Forms.DialogResult.OK) return;
+
+            Gym.ExportAttendanceToExcel(dlg.FileName, range.From, range.To);
+
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"/select,\"{dlg.FileName}\"",
+                UseShellExecute = true
+            });
+            Snackbar.Add($"تم حفظ سجل الحضور: {Path.GetFileName(dlg.FileName)}", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"فشل التصدير: {ex.Message}", Severity.Error);
+        }
+    }
 
     private async Task Beep(string kind)
     {

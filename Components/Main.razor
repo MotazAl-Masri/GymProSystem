@@ -168,6 +168,10 @@ else
                                     <div class="mini-value">@RenewalsToday</div>
                                     <div class="mini-label">تجديدات اليوم</div>
                                 </div>
+                                <div class="mini-stat debt">
+                                    <div class="mini-value">@TotalRemaining.ToString("N0")</div>
+                                    <div class="mini-label">المتبقي على المشتركين</div>
+                                </div>
                             </div>
                         </div>
                     </MudItem>
@@ -215,6 +219,7 @@ else
                             <MudTh>نوع الاشتراك</MudTh>
                             <MudTh><MudTableSortLabel SortBy="new Func<Member, object>(x => x.EndDate)">تاريخ الانتهاء</MudTableSortLabel></MudTh>
                             <MudTh>الحالة</MudTh>
+                            <MudTh><MudTableSortLabel SortBy="new Func<Member, object>(x => x.RemainingAmount)">المتبقي</MudTableSortLabel></MudTh>
                             <MudTh>إجراءات</MudTh>
                         </HeaderContent>
                         <RowTemplate>
@@ -222,6 +227,12 @@ else
                                 <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                                     <MudAvatar Size="Size.Small" Variant="Variant.Outlined" Color="@StatusColor(context)">@Initial(context.Name)</MudAvatar>
                                     <b>@context.Name</b>
+                                    @if (context.HasHealthCondition)
+                                    {
+                                        <MudTooltip Text="@($"مرض: {context.HealthCondition}")">
+                                            <MudIcon Icon="@Icons.Material.Filled.MedicalServices" Size="Size.Small" Color="Color.Warning" />
+                                        </MudTooltip>
+                                    }
                                 </MudStack>
                             </MudTd>
                             <MudTd DataLabel="الجنس">
@@ -240,8 +251,23 @@ else
                             <MudTd DataLabel="الحالة">
                                 <MudChip T="string" Size="Size.Small" Color="@StatusColor(context)">@StatusText(context)</MudChip>
                             </MudTd>
+                            <MudTd DataLabel="المتبقي">
+                                @if (context.RemainingAmount > 0)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Info">@context.RemainingAmount.ToString("N0") @GymService.Currency</MudChip>
+                                }
+                                else
+                                {
+                                    <span style="opacity:.5">—</span>
+                                }
+                            </MudTd>
                             <MudTd DataLabel="إجراءات">
                                 <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+                                    @if (context.RemainingAmount > 0)
+                                    {
+                                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Info"
+                                                   StartIcon="@Icons.Material.Filled.Payments" OnClick="@(() => PayInstallment(context))">تسديد دفعة</MudButton>
+                                    }
                                     <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
                                                StartIcon="@Icons.Material.Filled.Autorenew" OnClick="@(() => RenewMember(context))">تجديد (+شهر)</MudButton>
                                     <MudTooltip Text="تعديل">
@@ -351,6 +377,7 @@ else
         (MemberFilter.Active, "ساري", Color.Success),
         (MemberFilter.ExpiringSoon, "ينتهي قريباً", Color.Warning),
         (MemberFilter.Expired, "منتهي", Color.Error),
+        (MemberFilter.HasDebt, "عليه مبلغ", Color.Info),
     };
 
     private static readonly (GenderFilter Filter, string Label, Color Color, string? Icon)[] GenderFilters =
@@ -371,9 +398,11 @@ else
     }
 
     // ---------- KPIs / filtering ----------
-    private int ActiveCount => Gym.Members.Count(m => m.Status == MemberStatus.Active);
-    private int ExpiringCount => Gym.Members.Count(m => m.Status == MemberStatus.ExpiringSoon);
-    private int ExpiredCount => Gym.Members.Count(m => !m.IsActive);
+    private int ActiveCount => Gym.Members.Count(m => m.Category == MemberFilter.Active);
+    private int ExpiringCount => Gym.Members.Count(m => m.Category == MemberFilter.ExpiringSoon);
+    private int ExpiredCount => Gym.Members.Count(m => m.Category == MemberFilter.Expired);
+    private int DebtCount => Gym.Members.Count(m => m.Category == MemberFilter.HasDebt);
+    private decimal TotalRemaining => Gym.Members.Sum(m => m.RemainingAmount);
 
     // ---------- Donut chart ----------
     private const double Circ = 2 * Math.PI * 78;   // circumference for r = 78
@@ -383,16 +412,16 @@ else
 
     private Seg[] BuildSegs()
     {
-        int[] counts = [ActiveCount, ExpiringCount, ExpiredCount];
+        int[] counts = [ActiveCount, ExpiringCount, ExpiredCount, DebtCount];
         int total = counts.Sum();
-        var pcts = new int[3];
+        var pcts = new int[4];
         if (total > 0)
         {
             // largest-remainder rounding so the three percentages always add up to exactly 100
             var raw = counts.Select(c => c * 100.0 / total).ToArray();
             pcts = raw.Select(v => (int)Math.Floor(v)).ToArray();
             int rem = 100 - pcts.Sum();
-            foreach (var i in Enumerable.Range(0, 3).OrderByDescending(i => raw[i] - pcts[i]).Take(rem))
+            foreach (var i in Enumerable.Range(0, 4).OrderByDescending(i => raw[i] - pcts[i]).Take(rem))
                 pcts[i]++;
         }
         return
@@ -400,6 +429,7 @@ else
             new(MemberFilter.Active, "ساري", "#00E676", counts[0], pcts[0]),
             new(MemberFilter.ExpiringSoon, "ينتهي قريباً", "#FFB300", counts[1], pcts[1]),
             new(MemberFilter.Expired, "منتهي الاشتراك", "#FF5252", counts[2], pcts[2]),
+            new(MemberFilter.HasDebt, "عليه مبلغ متبقي", "#40C4FF", counts[3], pcts[3]),
         ];
     }
 
@@ -436,13 +466,7 @@ else
         _ => true
     };
 
-    private static bool MatchesFilter(Member m, MemberFilter f) => f switch
-    {
-        MemberFilter.Active => m.Status == MemberStatus.Active,
-        MemberFilter.ExpiringSoon => m.Status == MemberStatus.ExpiringSoon,
-        MemberFilter.Expired => !m.IsActive,
-        _ => true
-    };
+    private static bool MatchesFilter(Member m, MemberFilter f) => f == MemberFilter.All || m.Category == f;
 
     private IEnumerable<Member> FilteredMembers
     {
@@ -477,6 +501,9 @@ else
         _ => "منتهي"
     };
 
+    private static string DebtText(Member m) =>
+        m.RemainingAmount > 0 ? $" — باقي عليه {m.RemainingAmount:N0} {GymService.Currency}" : "";
+
     private static string DaysText(Member m) =>
         m.DaysLeft > 0 ? $"متبقي {m.DaysLeft} يوم" :
         m.DaysLeft == 0 ? "ينتهي اليوم" : $"منذ {-m.DaysLeft} يوم";
@@ -505,19 +532,19 @@ else
         {
             kind = "bad";
             ShowBanner(new("bad", Icons.Material.Filled.Cancel, $"{m.Name} — الاشتراك منتهي",
-                $"انتهى منذ {-m.DaysLeft} يوم، يرجى التجديد قبل الدخول", m));
+                $"انتهى منذ {-m.DaysLeft} يوم، يرجى التجديد قبل الدخول" + DebtText(m), m));
         }
         else if (m.Status == MemberStatus.ExpiringSoon)
         {
             kind = "warn";
             ShowBanner(new("warn", Icons.Material.Filled.Warning, $"أهلاً {m.Name} — اشتراكك ينتهي قريباً",
-                $"{DaysText(m)} (حتى {m.EndDate:yyyy-MM-dd})", m));
+                $"{DaysText(m)} (حتى {m.EndDate:yyyy-MM-dd})" + DebtText(m), m));
         }
         else
         {
             kind = "ok";
             ShowBanner(new("ok", Icons.Material.Filled.CheckCircle, $"أهلاً {m.Name}",
-                $"اشتراكك ساري حتى {m.EndDate:yyyy-MM-dd} ({DaysText(m)})", m));
+                $"اشتراكك ساري حتى {m.EndDate:yyyy-MM-dd} ({DaysText(m)})" + DebtText(m), m));
         }
 
         try { await JS.InvokeVoidAsync("gymBeep", kind); } catch { /* sound is optional */ }
@@ -550,11 +577,34 @@ else
     }
 
     // ---------- Actions ----------
-    private void RenewMember(Member m)
+    private async Task RenewMember(Member m)
     {
-        Gym.Renew(m);
+        var paid = await PaymentDialog.ShowAsync(DialogService, m, PaymentMode.Renew);
+        if (paid is null) return;
+
+        Gym.Renew(m, 1, paid);
         if (_banner?.Member == m) DismissBanner();
-        Snackbar.Add($"تم تجديد اشتراك {m.Name} لمدة شهر (حتى {m.EndDate:yyyy-MM-dd})", Severity.Success);
+        var left = m.RemainingAmount > 0 ? $" — المتبقي عليه {m.RemainingAmount:N0} {GymService.Currency}" : "";
+        Snackbar.Add($"تم تجديد اشتراك {m.Name} لمدة شهر (حتى {m.EndDate:yyyy-MM-dd}){left}", Severity.Success);
+        await FocusRfid();
+    }
+
+    private async Task PayInstallment(Member m)
+    {
+        var paid = await PaymentDialog.ShowAsync(DialogService, m, PaymentMode.Installment);
+        if (paid is null) return;
+
+        try
+        {
+            Gym.PayInstallment(m, paid.Value);
+            var left = m.RemainingAmount > 0 ? $"، المتبقي {m.RemainingAmount:N0} {GymService.Currency}" : "، تم تسديد كامل المبلغ";
+            Snackbar.Add($"تم تسجيل دفعة {paid.Value:N0} من {m.Name}{left}", Severity.Success);
+        }
+        catch (InvalidOperationException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        await FocusRfid();
     }
 
     private async Task OpenMemberDialog(Member? existing)

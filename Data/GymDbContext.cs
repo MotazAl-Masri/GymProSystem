@@ -1,3 +1,4 @@
+using System.Data;
 using GymProSystem.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -22,6 +23,44 @@ public class GymDbContext : DbContext
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<AttendanceRecord> AttendanceRecords => Set<AttendanceRecord>();
 
+    /// EnsureCreated() never alters an existing database, so columns added by newer versions of the app
+    /// are added here (safe to run on every start: it only adds what is missing, existing data is kept).
+    public void UpgradeSchema()
+    {
+        var conn = Database.GetDbConnection();
+        var wasClosed = conn.State != ConnectionState.Open;
+        if (wasClosed) conn.Open();
+        try
+        {
+            var cols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "PRAGMA table_info('Members');";
+                using var r = cmd.ExecuteReader();
+                while (r.Read()) cols.Add(r.GetString(1));
+            }
+            if (cols.Count == 0) return;   // table not there yet
+
+            void AddIfMissing(string name, string definition)
+            {
+                if (cols.Contains(name)) return;
+                using var c = conn.CreateCommand();
+                c.CommandText = $"ALTER TABLE Members ADD COLUMN {definition};";
+                c.ExecuteNonQuery();
+            }
+
+            AddIfMissing("Gender", "\"Gender\" INTEGER NOT NULL DEFAULT 0");
+            AddIfMissing("BirthDate", "\"BirthDate\" TEXT NULL");
+            AddIfMissing("HasHealthCondition", "\"HasHealthCondition\" INTEGER NOT NULL DEFAULT 0");
+            AddIfMissing("HealthCondition", "\"HealthCondition\" TEXT NULL");
+            AddIfMissing("RemainingAmount", "\"RemainingAmount\" TEXT NOT NULL DEFAULT '0'");
+        }
+        finally
+        {
+            if (wasClosed) conn.Close();
+        }
+    }
+
     protected override void OnConfiguring(DbContextOptionsBuilder options) =>
         options.UseSqlite($"Data Source={DbPath}");
 
@@ -33,6 +72,7 @@ public class GymDbContext : DbContext
             e.Property(m => m.Phone).HasMaxLength(50);
             e.Property(m => m.CardId).HasMaxLength(50);
             e.Property(m => m.Plan).HasMaxLength(100);
+            e.Property(m => m.HealthCondition).HasMaxLength(500);
             e.HasIndex(m => m.CardId);   // fast RFID lookups (not unique: the card is optional)
         });
 
