@@ -1,0 +1,55 @@
+@inject GymService Gym
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="3" Class="pt-2">
+            <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2">
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                         OnClick="@(() => SetRange(DateTime.Today, DateTime.Today))">اليوم</MudChip>
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                         OnClick="@(() => SetRange(DateTime.Today.AddDays(-6), DateTime.Today))">آخر 7 أيام</MudChip>
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                         OnClick="@(() => SetRange(MonthStart, DateTime.Today))">هذا الشهر</MudChip>
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                         OnClick="@(() => SetRange(MonthStart.AddMonths(-1), MonthStart.AddDays(-1)))">الشهر الماضي</MudChip>
+            </MudStack>
+
+            <MudDatePicker Label="من تاريخ" @bind-Date="_from" Variant="Variant.Outlined" PickerVariant="PickerVariant.Dialog" />
+            <MudDatePicker Label="إلى تاريخ" @bind-Date="_to" Variant="Variant.Outlined" PickerVariant="PickerVariant.Dialog" />
+
+            @if (!Valid)
+            {
+                <MudAlert Severity="Severity.Error" Variant="Variant.Outlined">اختر تاريخ بداية ونهاية، وتاريخ البداية لازم يسبق النهاية</MudAlert>
+            }
+            else
+            {
+                <MudText Typo="Typo.body2" Style="opacity:.8">عدد الزيارات في هذه الفترة: <b>@VisitCount</b></MudText>
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">إلغاء</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(!Valid)"
+                   StartIcon="@Icons.Material.Filled.FileDownload" OnClick="Export">تصدير</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    private DateTime? _from = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime? _to = DateTime.Today;
+
+    private static DateTime MonthStart => new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private bool Valid => _from.HasValue && _to.HasValue && _from.Value.Date <= _to.Value.Date;
+    private int VisitCount => Valid ? Gym.CountAttendance(_from!.Value, _to!.Value) : 0;
+
+    private void SetRange(DateTime from, DateTime to) { _from = from; _to = to; }
+    private void Cancel() => MudDialog.Cancel();
+
+    private void Export()
+    {
+        if (!Valid) return;
+        MudDialog.Close(DialogResult.Ok(new ExportRange(_from!.Value.Date, _to!.Value.Date)));
+    }
+}

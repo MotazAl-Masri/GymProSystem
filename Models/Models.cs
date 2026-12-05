@@ -3,7 +3,8 @@ using System.ComponentModel.DataAnnotations.Schema;
 namespace GymProSystem.Models;
 
 public enum MemberStatus { Active, ExpiringSoon, Expired }
-public enum MemberFilter { All, Active, ExpiringSoon, Expired }
+public enum MemberFilter { All, Active, ExpiringSoon, Expired, HasDebt }
+public enum PaymentMode { Renew, Installment }
 public enum Gender { Male, Female }
 public enum GenderFilter { All, Male, Female }
 
@@ -16,6 +17,10 @@ public class Member
     public int Id { get; set; }
     public string Name { get; set; } = "";
     public Gender Gender { get; set; } = Gender.Male;   // stored as int (0 = Male, 1 = Female)
+    public DateTime? BirthDate { get; set; }            // optional
+    public decimal RemainingAmount { get; set; }        // what the member still owes (installments)
+    public bool HasHealthCondition { get; set; }        // false = سليم
+    public string? HealthCondition { get; set; }        // what the illness is (only when HasHealthCondition)
     public string Phone { get; set; } = "";
     public string CardId { get; set; } = "";     // RFID card number (keyboard-wedge reader)
     public string Plan { get; set; } = "";
@@ -23,6 +28,27 @@ public class Member
     public DateTime EndDate { get; set; } = DateTime.Today;
 
     // Computed: not stored in the database
+    [NotMapped] public int? Age
+    {
+        get
+        {
+            if (BirthDate is not { } b) return null;
+            var today = DateTime.Today;
+            var age = today.Year - b.Year;
+            if (b.Date > today.AddYears(-age)) age--;
+            return age;
+        }
+    }
+    /// Single category used by the donut chart and the filter chips (mutually exclusive):
+    /// anyone who still owes money is HasDebt (blue), otherwise by subscription status.
+    [NotMapped] public MemberFilter Category =>
+        RemainingAmount > 0 ? MemberFilter.HasDebt :
+        Status switch
+        {
+            MemberStatus.Expired => MemberFilter.Expired,
+            MemberStatus.ExpiringSoon => MemberFilter.ExpiringSoon,
+            _ => MemberFilter.Active
+        };
     [NotMapped] public int DaysLeft => (EndDate.Date - DateTime.Today).Days;
     [NotMapped] public bool IsActive => DaysLeft >= 0;
     [NotMapped] public MemberStatus Status =>
@@ -59,3 +85,5 @@ public class AttendanceRecord
     [System.ComponentModel.DataAnnotations.Schema.NotMapped]
     public bool IsInside => CheckOutTime is null;
 }
+
+public record ExportRange(DateTime From, DateTime To);

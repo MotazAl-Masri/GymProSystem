@@ -1,3 +1,4 @@
+using System.Globalization;
 using ClosedXML.Excel;
 using GymProSystem.Data;
 using GymProSystem.Models;
@@ -11,7 +12,7 @@ namespace GymProSystem.Services;
 public class GymService : IDisposable
 {
     public const string Currency = "ل.س";   // change to your gym's currency
-    public const int LockerCount = 45;
+    public const int LockerCount = 39;
 
     /// true  = insert sample members on the very first run (good for demos)
     /// false = start with a clean, empty database (production)
@@ -20,7 +21,7 @@ public class GymService : IDisposable
     public static readonly PlanOption[] Plans =
     [
         new("حديد شهري", 1, 125_000m),
-        new("حديد + كارديو", 1, 150_000m),
+        new("حديد + كارديو", 1, 190_000m),
         new("3 شهور", 3, 340_000m),
         new("6 شهور", 6, 625_000m),
     ];
@@ -37,6 +38,7 @@ public class GymService : IDisposable
     public GymService()
     {
         _db.Database.EnsureCreated();   // creates gympro.db + tables on first run, no migrations needed
+        _db.UpgradeSchema();            // adds columns introduced by newer app versions to an existing database
         LoadCache();
         CloseStaleSessions();
         if (SeedDemoData && _members.Count == 0) SeedSampleData();
@@ -58,32 +60,42 @@ public class GymService : IDisposable
 
     // ---------------- Writes: SaveChanges() immediately, then notify the UI ----------------
 
+    /// m.RemainingAmount = what is still owed after the first payment (the dialog sets it);
+    /// the rest of the plan price is recorded as paid now.
     public void AddMember(Member m)
     {
         var plan = PlanFor(m.Plan);
         m.Id = 0;
         m.EndDate = m.StartDate.Date.AddMonths(plan.Months);
+        m.RemainingAmount = Math.Clamp(m.RemainingAmount, 0m, plan.Price);
 
-        var payment = NewPayment(0, plan.Price, "اشتراك جديد");
+        var paidNow = plan.Price - m.RemainingAmount;
+        var payment = paidNow > 0
+            ? NewPayment(0, paidNow, m.RemainingAmount > 0 ? "اشتراك جديد (دفعة أولى)" : "اشتراك جديد")
+            : null;
+
         using var tx = _db.Database.BeginTransaction();
         try
         {
             _db.Members.Add(m);
             _db.SaveChanges();                 // generates m.Id
-            payment.MemberId = m.Id;
-            _db.Payments.Add(payment);
-            _db.SaveChanges();
+            if (payment is not null)
+            {
+                payment.MemberId = m.Id;
+                _db.Payments.Add(payment);
+                _db.SaveChanges();
+            }
             tx.Commit();
         }
         catch
         {
             _db.Entry(m).State = EntityState.Detached;
-            _db.Entry(payment).State = EntityState.Detached;
+            if (payment is not null) _db.Entry(payment).State = EntityState.Detached;
             throw;
         }
 
         _members.Insert(0, m);                 // newest first
-        _payments.Add(payment);
+        if (payment is not null) _payments.Add(payment);
         Changed?.Invoke();
     }
 
@@ -91,6 +103,10 @@ public class GymService : IDisposable
     {
         target.Name = edited.Name;
         target.Gender = edited.Gender;
+        target.RemainingAmount = edited.RemainingAmount;
+        target.BirthDate = edited.BirthDate;
+        target.HasHealthCondition = edited.HasHealthCondition;
+        target.HealthCondition = edited.HealthCondition;
         target.Phone = edited.Phone;
         target.CardId = edited.CardId;
         target.Plan = edited.Plan;
@@ -108,22 +124,56 @@ public class GymService : IDisposable
         Changed?.Invoke();
     }
 
-    public void Renew(Member m, int months = 1)
+    /// Renews for `months`. `paid` = amount paid now (default: everything); the rest is added to RemainingAmount.
+    public void Renew(Member m, int months = 1, decimal? paid = null)
     {
         var plan = PlanFor(m.Plan);
+        var price = plan.Price / plan.Months * months;
+        var paidNow = Math.Clamp(paid ?? price, 0m, price);
+
         var oldEnd = m.EndDate;
+        var oldRemaining = m.RemainingAmount;
         var from = m.IsActive ? m.EndDate.Date : DateTime.Today;   // expired members restart from today
-        var payment = NewPayment(m.Id, plan.Price / plan.Months * months, $"تجديد {months} شهر");
+        var payment = paidNow > 0
+            ? NewPayment(m.Id, paidNow, paidNow < price ? $"تجديد {months} شهر (دفعة)" : $"تجديد {months} شهر")
+            : null;
 
         try
         {
             m.EndDate = from.AddMonths(months);
-            _db.Payments.Add(payment);
+            m.RemainingAmount += price - paidNow;
+            if (payment is not null) _db.Payments.Add(payment);
             _db.SaveChanges();                 // member update + payment in one atomic save
         }
         catch
         {
             m.EndDate = oldEnd;
+            m.RemainingAmount = oldRemaining;
+            if (payment is not null) _db.Entry(payment).State = EntityState.Detached;
+            throw;
+        }
+
+        if (payment is not null) _payments.Add(payment);
+        Changed?.Invoke();
+    }
+
+    /// Records an installment payment and reduces what the member owes.
+    public void PayInstallment(Member m, decimal amount)
+    {
+        if (amount <= 0) throw new InvalidOperationException("المبلغ يجب أن يكون أكبر من صفر");
+        if (amount > m.RemainingAmount) throw new InvalidOperationException("المبلغ أكبر من المتبقي على المشترك");
+
+        var oldRemaining = m.RemainingAmount;
+        var payment = NewPayment(m.Id, amount, "تسديد دفعة");
+        try
+        {
+            m.RemainingAmount -= amount;
+            _db.Payments.Add(payment);
+            _db.SaveChanges();
+        }
+        catch
+        {
+            m.RemainingAmount = oldRemaining;
             _db.Entry(payment).State = EntityState.Detached;
             throw;
         }
@@ -260,16 +310,16 @@ public class GymService : IDisposable
 
     private void SeedSampleData()
     {
-        var rows = new (string Name, Gender Gender, string Phone, string Card, string Plan, int DaysLeft, bool Paid)[]
+        var rows = new (string Name, Gender Gender, string Phone, string Card, string Plan, int DaysLeft, bool Paid, int BirthYear, string? Condition, decimal Remaining)[]
         {
-            ("معتز المصري", Gender.Male, "0933112233", "1001", "حديد شهري", 18, true),
-            ("نوار الشلبي", Gender.Female, "0944556677", "1002", "حديد + كارديو", 5, true),
-            ("أحمد الشامي", Gender.Male, "0955889900", "1003", "حديد شهري", -2, false),
-            ("سامر العلي", Gender.Male, "0966123456", "1004", "3 شهور", 45, true),
-            ("خالد الحمصي", Gender.Male, "0977000111", "1005", "حديد شهري", 2, false),
-            ("يوسف الدمشقي", Gender.Male, "0988222333", "1006", "حديد + كارديو", -15, false),
-            ("لينا القاسم", Gender.Female, "0911334455", "1007", "حديد + كارديو", 12, true),
-            ("ريما حداد", Gender.Female, "0922667788", "1008", "3 شهور", -6, false),
+            ("معتز المصري", Gender.Male, "0933112233", "1001", "حديد شهري", 18, true, 2001, null, 0m),
+            ("نوار الشلبي", Gender.Female, "0944556677", "1002", "حديد + كارديو", 5, true, 1999, null, 70_000m),
+            ("أحمد الشامي", Gender.Male, "0955889900", "1003", "حديد شهري", -2, false, 1995, "ربو خفيف", 0m),
+            ("سامر العلي", Gender.Male, "0966123456", "1004", "3 شهور", 45, true, 1988, "ضغط دم مرتفع", 0m),
+            ("خالد الحمصي", Gender.Male, "0977000111", "1005", "حديد شهري", 2, false, 2003, null, 125_000m),
+            ("يوسف الدمشقي", Gender.Male, "0988222333", "1006", "حديد + كارديو", -15, false, 1992, null, 0m),
+            ("لينا القاسم", Gender.Female, "0911334455", "1007", "حديد + كارديو", 12, true, 2000, null, 0m),
+            ("ريما حداد", Gender.Female, "0922667788", "1008", "3 شهور", -6, false, 1997, "سكري من النوع الثاني", 0m),
         };
 
         var added = new List<(Member Member, bool Paid)>();
@@ -280,6 +330,9 @@ public class GymService : IDisposable
             var m = new Member
             {
                 Name = r.Name, Gender = r.Gender, Phone = r.Phone, CardId = r.Card, Plan = r.Plan,
+                BirthDate = new DateTime(r.BirthYear, 6, 15),
+                HasHealthCondition = r.Condition is not null, HealthCondition = r.Condition,
+                RemainingAmount = r.Remaining,
                 EndDate = DateTime.Today.AddDays(r.DaysLeft)
             };
             m.StartDate = m.EndDate.AddMonths(-p.Months);
@@ -289,7 +342,7 @@ public class GymService : IDisposable
         _db.SaveChanges();
 
         foreach (var (m, paid) in added)
-            if (paid) _db.Payments.Add(NewPayment(m.Id, PlanFor(m.Plan).Price, "اشتراك"));
+            if (paid) _db.Payments.Add(NewPayment(m.Id, PlanFor(m.Plan).Price - m.RemainingAmount, "اشتراك"));
         _db.SaveChanges();
 
         // Demo attendance for today: معتز and نوار share locker 7
@@ -322,43 +375,20 @@ public class GymService : IDisposable
     {
         using var wb = new XLWorkbook();
 
-        var ws = wb.Worksheets.Add("المشتركين");
-        ws.RightToLeft = true;
-        string[] head = ["#", "الاسم", "الجنس", "الموبايل", "رقم البطاقة", "نوع الاشتراك", "تاريخ البدء", "تاريخ الانتهاء", "الحالة"];
-        for (int i = 0; i < head.Length; i++) ws.Cell(1, i + 1).Value = head[i];
-        int r = 2;
-        foreach (var m in _members)
-        {
-            ws.Cell(r, 1).Value = m.Id;
-            ws.Cell(r, 2).Value = m.Name;
-            ws.Cell(r, 3).Value = m.Gender.ToArabic();
-            ws.Cell(r, 4).Value = m.Phone;
-            ws.Cell(r, 5).Value = m.CardId;
-            ws.Cell(r, 6).Value = m.Plan;
-            ws.Cell(r, 7).Value = m.StartDate;
-            ws.Cell(r, 8).Value = m.EndDate;
-            ws.Cell(r, 9).Value = m.Status switch
-            {
-                MemberStatus.Active => "ساري",
-                MemberStatus.ExpiringSoon => "ينتهي قريباً",
-                _ => "منتهي"
-            };
-            r++;
-        }
-        ws.Column(7).Style.DateFormat.Format = "yyyy-mm-dd";
-        ws.Column(8).Style.DateFormat.Format = "yyyy-mm-dd";
-        StyleHeader(ws.Row(1));
-        ws.Columns().AdjustToContents();
+        WriteMembersSheet(wb, "الذكور", _members.Where(m => m.Gender == Gender.Male));
+        WriteMembersSheet(wb, "الإناث", _members.Where(m => m.Gender == Gender.Female));
+
+        var memberNames = _members.ToDictionary(m => m.Id, m => m.Name);
 
         var wp = wb.Worksheets.Add("المدفوعات");
         wp.RightToLeft = true;
-        string[] head2 = ["#", "رقم المشترك", "التاريخ", "المبلغ", "ملاحظة"];
+        string[] head2 = ["#", "اسم المشترك", "التاريخ", "المبلغ", "ملاحظة"];
         for (int i = 0; i < head2.Length; i++) wp.Cell(1, i + 1).Value = head2[i];
-        r = 2;
+        int r = 2;
         foreach (var p in _payments)
         {
             wp.Cell(r, 1).Value = p.Id;
-            wp.Cell(r, 2).Value = p.MemberId;
+            wp.Cell(r, 2).Value = memberNames.TryGetValue(p.MemberId, out var payer) ? payer : "(مشترك محذوف)";
             wp.Cell(r, 3).Value = p.Date;
             wp.Cell(r, 4).Value = p.Amount;
             wp.Cell(r, 5).Value = p.Note;
@@ -392,6 +422,110 @@ public class GymService : IDisposable
         wa.Columns().AdjustToContents();
 
         wb.SaveAs(path);
+    }
+
+    private static readonly CultureInfo ArabicCulture = new("ar-SY");
+
+    /// Number of visits between two dates (inclusive).
+    public int CountAttendance(DateTime from, DateTime to)
+    {
+        var start = from.Date;
+        var end = to.Date.AddDays(1);
+        return _db.AttendanceRecords.Count(a => a.Date >= start && a.Date < end);
+    }
+
+    /// Attendance log for a date range (inclusive) as a single-sheet .xlsx file.
+    public void ExportAttendanceToExcel(string path, DateTime from, DateTime to)
+    {
+        var start = from.Date;
+        var end = to.Date.AddDays(1);
+        var records = _db.AttendanceRecords.AsNoTracking()
+            .Where(a => a.Date >= start && a.Date < end)
+            .OrderBy(a => a.Date).ThenBy(a => a.CheckInTime)
+            .ToList();
+        var members = _members.ToDictionary(m => m.Id);
+
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add("سجل الحضور");
+        ws.RightToLeft = true;
+
+        string[] head = ["التاريخ", "اليوم", "الاسم", "الجنس", "الخزانة", "وقت الدخول", "وقت الخروج", "المدة"];
+        for (int i = 0; i < head.Length; i++) ws.Cell(1, i + 1).Value = head[i];
+
+        int r = 2;
+        foreach (var a in records)
+        {
+            ws.Cell(r, 1).Value = a.Date;
+            ws.Cell(r, 2).Value = a.Date.ToString("dddd", ArabicCulture);
+            ws.Cell(r, 3).Value = a.MemberName;
+            ws.Cell(r, 4).Value = members.TryGetValue(a.MemberId, out var m) ? m.Gender.ToArabic() : "—";
+            if (a.LockerNumber is { } locker) ws.Cell(r, 5).Value = locker;
+            ws.Cell(r, 6).Value = a.CheckInTime;
+            if (a.CheckOutTime is { } outTime)
+            {
+                ws.Cell(r, 7).Value = outTime;
+                var d = outTime - a.CheckInTime;
+                ws.Cell(r, 8).Value = $"{(int)d.TotalHours}:{d.Minutes:00}";   // h:mm
+            }
+            else
+            {
+                ws.Cell(r, 7).Value = "داخل الصالة";
+            }
+            r++;
+        }
+
+        ws.Column(1).Style.DateFormat.Format = "yyyy-mm-dd";
+        ws.Column(6).Style.DateFormat.Format = "hh:mm";
+        ws.Column(7).Style.DateFormat.Format = "hh:mm";
+        StyleHeader(ws.Row(1));
+        ws.SheetView.FreezeRows(1);
+        ws.Range(1, 1, Math.Max(r - 1, 1), head.Length).SetAutoFilter();
+        ws.Columns().AdjustToContents();
+
+        wb.SaveAs(path);
+    }
+
+    /// One worksheet of members (used once for males and once for females).
+    private static void WriteMembersSheet(XLWorkbook wb, string sheetName, IEnumerable<Member> members)
+    {
+        var ws = wb.Worksheets.Add(sheetName);
+        ws.RightToLeft = true;
+
+        string[] head = ["#", "الاسم", "الموبايل", "رقم البطاقة", "نوع الاشتراك", "تاريخ البدء",
+                         "تاريخ الانتهاء", "الحالة", "تاريخ الميلاد", "العمر", "الحالة الصحية", "المتبقي"];
+        for (int i = 0; i < head.Length; i++) ws.Cell(1, i + 1).Value = head[i];
+
+        int r = 2;
+        foreach (var m in members.OrderBy(m => m.Id))
+        {
+            ws.Cell(r, 1).Value = m.Id;
+            ws.Cell(r, 2).Value = m.Name;
+            ws.Cell(r, 3).Value = m.Phone;
+            ws.Cell(r, 4).Value = m.CardId;
+            ws.Cell(r, 5).Value = m.Plan;
+            ws.Cell(r, 6).Value = m.StartDate;
+            ws.Cell(r, 7).Value = m.EndDate;
+            ws.Cell(r, 8).Value = m.Status switch
+            {
+                MemberStatus.Active => "ساري",
+                MemberStatus.ExpiringSoon => "ينتهي قريباً",
+                _ => "منتهي"
+            };
+            if (m.BirthDate is { } bd) ws.Cell(r, 9).Value = bd;
+            if (m.Age is { } age) ws.Cell(r, 10).Value = age;
+            ws.Cell(r, 11).Value = m.HasHealthCondition
+                ? (string.IsNullOrWhiteSpace(m.HealthCondition) ? "يوجد مرض" : m.HealthCondition)
+                : "سليم";
+            ws.Cell(r, 12).Value = m.RemainingAmount;
+            r++;
+        }
+
+        ws.Column(6).Style.DateFormat.Format = "yyyy-mm-dd";
+        ws.Column(7).Style.DateFormat.Format = "yyyy-mm-dd";
+        ws.Column(9).Style.DateFormat.Format = "yyyy-mm-dd";
+        ws.Column(12).Style.NumberFormat.Format = "#,##0";
+        StyleHeader(ws.Row(1));
+        ws.Columns().AdjustToContents();
     }
 
     private static void StyleHeader(IXLRow row)
