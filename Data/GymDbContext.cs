@@ -22,6 +22,7 @@ public class GymDbContext : DbContext
     public DbSet<Member> Members => Set<Member>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<AttendanceRecord> AttendanceRecords => Set<AttendanceRecord>();
+    public DbSet<Championship> Championships => Set<Championship>();
 
     /// EnsureCreated() never alters an existing database, so columns added by newer versions of the app
     /// are added here (safe to run on every start: it only adds what is missing, existing data is kept).
@@ -54,6 +55,28 @@ public class GymDbContext : DbContext
             AddIfMissing("HasHealthCondition", "\"HasHealthCondition\" INTEGER NOT NULL DEFAULT 0");
             AddIfMissing("HealthCondition", "\"HealthCondition\" TEXT NULL");
             AddIfMissing("RemainingAmount", "\"RemainingAmount\" TEXT NOT NULL DEFAULT '0'");
+            AddIfMissing("HeightCm", "\"HeightCm\" REAL NULL");
+            AddIfMissing("WeightKg", "\"WeightKg\" REAL NULL");
+            AddIfMissing("MeasuredOn", "\"MeasuredOn\" TEXT NULL");
+
+            // New tables are not created by EnsureCreated() on an existing database
+            using (var create = conn.CreateCommand())
+            {
+                create.CommandText = """
+                    CREATE TABLE IF NOT EXISTS "Championships" (
+                        "Id" INTEGER NOT NULL CONSTRAINT "PK_Championships" PRIMARY KEY AUTOINCREMENT,
+                        "MemberId" INTEGER NOT NULL,
+                        "Name" TEXT NOT NULL,
+                        "Date" TEXT NOT NULL,
+                        "Placement" TEXT NULL,
+                        "Category" TEXT NULL,
+                        "Notes" TEXT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS "IX_Championships_MemberId" ON "Championships" ("MemberId");
+                    CREATE INDEX IF NOT EXISTS "IX_Championships_Date" ON "Championships" ("Date");
+                    """;
+                create.ExecuteNonQuery();
+            }
         }
         finally
         {
@@ -74,6 +97,16 @@ public class GymDbContext : DbContext
             e.Property(m => m.Plan).HasMaxLength(100);
             e.Property(m => m.HealthCondition).HasMaxLength(500);
             e.HasIndex(m => m.CardId);   // fast RFID lookups (not unique: the card is optional)
+        });
+
+        b.Entity<Championship>(e =>
+        {
+            e.Property(c => c.Name).IsRequired().HasMaxLength(200);
+            e.Property(c => c.Placement).HasMaxLength(100);
+            e.Property(c => c.Category).HasMaxLength(100);
+            e.Property(c => c.Notes).HasMaxLength(500);
+            e.HasIndex(c => c.MemberId);
+            e.HasIndex(c => c.Date);
         });
 
         b.Entity<AttendanceRecord>(e =>

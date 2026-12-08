@@ -1,3 +1,6 @@
+using GymProSystem.Data;
+using GymProSystem.Seeder;
+
 namespace GymProSystem;
 
 static class Program
@@ -8,10 +11,17 @@ static class Program
     [STAThread]
     static void Main()
     {
-        // To customize application configuration such as set high DPI settings or default font,
-        // see https://aka.ms/applicationconfiguration.
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+
+        using (var db = new GymDbContext())
+        {
+            db.Database.EnsureCreated();
+#if DEBUG
+            DemoSeeder.Seed(db);
+#endif
+        }
+
         Application.Run(new Form1());
-    }    
+    }
 }

@@ -1,0 +1,47 @@
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="3" Class="pt-2">
+            <MudNumericField T="double?" @bind-Value="_weight" Label="الوزن (كغ)" Variant="Variant.Outlined" AutoFocus="true"
+                             Immediate="true" HideSpinButtons="true" Error="_weightError" ErrorText="الوزن يجب أن يكون بين 20 و 300 كغ" />
+
+            <MudNumericField T="double?" @bind-Value="_height" Label="الطول (سم)" Variant="Variant.Outlined"
+                             Immediate="true" HideSpinButtons="true" Error="_heightError" ErrorText="الطول يجب أن يكون بين 50 و 250 سم" />
+
+            @if (Preview.Bmi is { } bmi)
+            {
+                <MudText Typo="Typo.body2">مؤشر كتلة الجسم (BMI): <b>@bmi.ToString("0.0")</b></MudText>
+            }
+            <MudText Typo="Typo.caption" Style="opacity:.6">اترك الحقلين فارغين لمسح القياسات. التاريخ يُسجَّل تلقائياً (اليوم).</MudText>
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">إلغاء</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Save">حفظ</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Member Member { get; set; } = default!;
+
+    private double? _height, _weight;
+    private bool _heightError, _weightError;
+
+    private Member Preview => new() { HeightCm = _height, WeightKg = _weight };
+
+    protected override void OnInitialized()
+    {
+        _height = Member.HeightCm;
+        _weight = Member.WeightKg;
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private void Save()
+    {
+        _weightError = _weight is { } w && (w < 20 || w > 300);
+        _heightError = _height is { } h && (h < 50 || h > 250);
+        if (_weightError || _heightError) return;
+        MudDialog.Close(DialogResult.Ok(new BodyStats(_height, _weight)));
+    }
+}

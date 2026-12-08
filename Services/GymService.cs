@@ -70,6 +70,7 @@ public class GymService : IDisposable
         m.RemainingAmount = Math.Clamp(m.RemainingAmount, 0m, plan.Price);
 
         var paidNow = plan.Price - m.RemainingAmount;
+        if (m.HeightCm.HasValue || m.WeightKg.HasValue) m.MeasuredOn = DateTime.Today;
         var payment = paidNow > 0
             ? NewPayment(0, paidNow, m.RemainingAmount > 0 ? "اشتراك جديد (دفعة أولى)" : "اشتراك جديد")
             : null;
@@ -107,6 +108,9 @@ public class GymService : IDisposable
         target.BirthDate = edited.BirthDate;
         target.HasHealthCondition = edited.HasHealthCondition;
         target.HealthCondition = edited.HealthCondition;
+        if (target.HeightCm != edited.HeightCm || target.WeightKg != edited.WeightKg) target.MeasuredOn = DateTime.Today;
+        target.HeightCm = edited.HeightCm;
+        target.WeightKg = edited.WeightKg;
         target.Phone = edited.Phone;
         target.CardId = edited.CardId;
         target.Plan = edited.Plan;
@@ -118,6 +122,7 @@ public class GymService : IDisposable
 
     public void DeleteMember(Member m)
     {
+        _db.Championships.RemoveRange(_db.Championships.Where(c => c.MemberId == m.Id));   // belong to the profile
         _db.Members.Remove(m);                 // payments are kept on purpose (financial history)
         _db.SaveChanges();
         _members.Remove(m);
@@ -181,6 +186,77 @@ public class GymService : IDisposable
         _payments.Add(payment);
         Changed?.Invoke();
     }
+
+    // ---------------- Height / weight & championships ----------------
+
+    /// Updates the member's current height / weight (used by the profile page). null clears a value.
+    public void UpdateMeasurements(Member m, double? heightCm, double? weightKg)
+    {
+        if (heightCm is { } h && (h < 50 || h > 250)) throw new InvalidOperationException("الطول يجب أن يكون بين 50 و 250 سم");
+        if (weightKg is { } w && (w < 20 || w > 300)) throw new InvalidOperationException("الوزن يجب أن يكون بين 20 و 300 كغ");
+
+        m.HeightCm = heightCm;
+        m.WeightKg = weightKg;
+        m.MeasuredOn = heightCm is null && weightKg is null ? null : DateTime.Today;
+        _db.SaveChanges();
+        Changed?.Invoke();
+    }
+
+    /// Championships of one member, newest first.
+    public List<Championship> GetChampionships(int memberId) =>
+        _db.Championships.Where(c => c.MemberId == memberId).OrderByDescending(c => c.Date).ToList();
+
+    public int CountChampionships(int memberId) => _db.Championships.Count(c => c.MemberId == memberId);
+
+    public Championship AddChampionship(Championship c)
+    {
+        if (string.IsNullOrWhiteSpace(c.Name)) throw new InvalidOperationException("اسم البطولة مطلوب");
+        c.Id = 0;
+        c.Name = c.Name.Trim();
+        try
+        {
+            _db.Championships.Add(c);
+            _db.SaveChanges();
+        }
+        catch
+        {
+            _db.Entry(c).State = EntityState.Detached;
+            throw;
+        }
+        Changed?.Invoke();
+        return c;
+    }
+
+    /// `target` is the tracked entity returned by GetChampionships; `edited` is a detached copy with the new values.
+    public void UpdateChampionship(Championship target, Championship edited)
+    {
+        if (string.IsNullOrWhiteSpace(edited.Name)) throw new InvalidOperationException("اسم البطولة مطلوب");
+        target.Name = edited.Name.Trim();
+        target.Date = edited.Date;
+        target.Placement = edited.Placement;
+        target.Category = edited.Category;
+        target.Notes = edited.Notes;
+        _db.SaveChanges();
+        Changed?.Invoke();
+    }
+
+    public void DeleteChampionship(Championship c)
+    {
+        _db.Championships.Remove(c);
+        _db.SaveChanges();
+        Changed?.Invoke();
+    }
+
+    // ---------------- Member profile data ----------------
+
+    public List<Payment> GetMemberPayments(int memberId) =>
+        _payments.Where(p => p.MemberId == memberId).OrderByDescending(p => p.Date).ToList();
+
+    public List<AttendanceRecord> GetMemberAttendance(int memberId, int take = 8) =>
+        _db.AttendanceRecords.Where(a => a.MemberId == memberId)
+            .OrderByDescending(a => a.CheckInTime).Take(take).ToList();
+
+    public int CountMemberVisits(int memberId) => _db.AttendanceRecords.Count(a => a.MemberId == memberId);
 
     // ---------------- Attendance & lockers ----------------
 
@@ -421,6 +497,27 @@ public class GymService : IDisposable
         StyleHeader(wa.Row(1));
         wa.Columns().AdjustToContents();
 
+        var wc = wb.Worksheets.Add("البطولات");
+        wc.RightToLeft = true;
+        string[] head4 = ["اسم المشترك", "البطولة", "التاريخ", "العمر وقت البطولة", "المركز", "الفئة", "ملاحظات"];
+        var memberById = _members.ToDictionary(x => x.Id);
+        for (int i = 0; i < head4.Length; i++) wc.Cell(1, i + 1).Value = head4[i];
+        r = 2;
+        foreach (var ch in _db.Championships.AsNoTracking().OrderByDescending(x => x.Date).ToList())
+        {
+            wc.Cell(r, 1).Value = memberNames.TryGetValue(ch.MemberId, out var owner) ? owner : "(مشترك محذوف)";
+            wc.Cell(r, 2).Value = ch.Name;
+            wc.Cell(r, 3).Value = ch.Date;
+            if (memberById.TryGetValue(ch.MemberId, out var champ) && champ.AgeOn(ch.Date) is { } ageAt) wc.Cell(r, 4).Value = ageAt;
+            wc.Cell(r, 5).Value = ch.Placement ?? "";
+            wc.Cell(r, 6).Value = ch.Category ?? "";
+            wc.Cell(r, 7).Value = ch.Notes ?? "";
+            r++;
+        }
+        wc.Column(3).Style.DateFormat.Format = "yyyy-mm-dd";
+        StyleHeader(wc.Row(1));
+        wc.Columns().AdjustToContents();
+
         wb.SaveAs(path);
     }
 
@@ -492,7 +589,7 @@ public class GymService : IDisposable
         ws.RightToLeft = true;
 
         string[] head = ["#", "الاسم", "الموبايل", "رقم البطاقة", "نوع الاشتراك", "تاريخ البدء",
-                         "تاريخ الانتهاء", "الحالة", "تاريخ الميلاد", "العمر", "الحالة الصحية", "المتبقي"];
+                         "تاريخ الانتهاء", "الحالة", "تاريخ الميلاد", "العمر", "الحالة الصحية", "المتبقي", "الطول (سم)", "الوزن (كغ)"];
         for (int i = 0; i < head.Length; i++) ws.Cell(1, i + 1).Value = head[i];
 
         int r = 2;
@@ -517,6 +614,8 @@ public class GymService : IDisposable
                 ? (string.IsNullOrWhiteSpace(m.HealthCondition) ? "يوجد مرض" : m.HealthCondition)
                 : "سليم";
             ws.Cell(r, 12).Value = m.RemainingAmount;
+            if (m.HeightCm is { } hCm) ws.Cell(r, 13).Value = hCm;
+            if (m.WeightKg is { } wKg) ws.Cell(r, 14).Value = wKg;
             r++;
         }
 

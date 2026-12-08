@@ -1,0 +1,301 @@
+@implements IDisposable
+@inject GymService Gym
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mb-4">
+    <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Groups"
+               OnClick="@(() => OnBack.InvokeAsync())">رجوع للمشتركين</MudButton>
+    <MudSpacer />
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Edit"
+               OnClick="@(() => OnEdit.InvokeAsync())">تعديل البيانات</MudButton>
+</MudStack>
+
+<!-- ============ Header + full info ============ -->
+<MudPaper Elevation="0" Class="section-card pa-5 mb-4">
+    <div class="profile-hero">
+        <div class="profile-avatar">@Initial(Member.Name)</div>
+        <div style="flex:1; min-width:240px">
+            <MudText Typo="Typo.h5" Class="app-title">@Member.Name</MudText>
+            <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2" Class="mt-2">
+                <span class="@GenderBadge(Member.Gender)">
+                    <MudIcon Icon="@GenderIcon(Member.Gender)" Size="Size.Small" /> @Member.Gender.ToArabic()
+                </span>
+                @if (Member.Age is { } age)
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@age سنة</MudChip>
+                }
+                <MudChip T="string" Size="Size.Small" Color="@StatusColor(Member)">@StatusText(Member)</MudChip>
+                @if (Member.RemainingAmount > 0)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Info">عليه @Member.RemainingAmount.ToString("N0") @GymService.Currency</MudChip>
+                }
+                @if (Member.HasHealthCondition)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.MedicalServices">@Member.HealthCondition</MudChip>
+                }
+                else
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Success" Icon="@Icons.Material.Filled.CheckCircle">سليم</MudChip>
+                }
+            </MudStack>
+        </div>
+    </div>
+
+    <MudDivider Class="my-4" />
+
+    <div class="info-grid">
+        <div class="info-item"><div class="label">رقم الموبايل</div><div class="value" dir="ltr">@Member.Phone</div></div>
+        <div class="info-item"><div class="label">رقم البطاقة (RFID)</div><div class="value" dir="ltr">@(string.IsNullOrEmpty(Member.CardId) ? "—" : Member.CardId)</div></div>
+        <div class="info-item"><div class="label">تاريخ الميلاد</div><div class="value" dir="ltr">@(Member.BirthDate is { } bd ? bd.ToString("yyyy-MM-dd") : "—")</div></div>
+        <div class="info-item"><div class="label">نوع الاشتراك</div><div class="value">@Member.Plan</div></div>
+        <div class="info-item"><div class="label">تاريخ البدء</div><div class="value" dir="ltr">@Member.StartDate.ToString("yyyy-MM-dd")</div></div>
+        <div class="info-item"><div class="label">تاريخ الانتهاء</div><div class="value"><span dir="ltr">@Member.EndDate.ToString("yyyy-MM-dd")</span> <span style="opacity:.6">(@DaysText(Member))</span></div></div>
+        <div class="info-item"><div class="label">المتبقي عليه</div><div class="value">@(Member.RemainingAmount > 0 ? $"{Member.RemainingAmount:N0} {GymService.Currency}" : "مسدّد")</div></div>
+        <div class="info-item"><div class="label">إجمالي ما دفعه</div><div class="value">@($"{_payments.Sum(p => p.Amount):N0} {GymService.Currency}")</div></div>
+        <div class="info-item"><div class="label">عدد الزيارات</div><div class="value">@_visitCount</div></div>
+        <div class="info-item"><div class="label">آخر زيارة</div><div class="value" dir="ltr">@(_visits.FirstOrDefault() is { } last ? last.CheckInTime.ToString("yyyy-MM-dd HH:mm") : "—")</div></div>
+    </div>
+</MudPaper>
+
+<MudGrid Spacing="3" Class="mb-4">
+    <!-- ============ Height & weight ============ -->
+    <MudItem xs="12" md="5">
+        <MudPaper Elevation="0" Class="section-card pa-5" Style="height:100%">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+                <MudText Typo="Typo.subtitle1" Class="kpi-title">الطول والوزن</MudText>
+                <MudSpacer />
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Edit" OnClick="EditMeasurementsAsync">تحديث القياسات</MudButton>
+            </MudStack>
+
+            @if (Member.HeightCm is null && Member.WeightKg is null)
+            {
+                <MudText Style="opacity:.6">لا توجد قياسات مسجّلة بعد</MudText>
+            }
+            else
+            {
+                <div class="info-grid">
+                    <div class="info-item"><div class="label">الطول</div><div class="value">@(Member.HeightCm is { } h ? $"{h:0.#} سم" : "—")</div></div>
+                    <div class="info-item"><div class="label">الوزن</div><div class="value">@(Member.WeightKg is { } w ? $"{w:0.#} كغ" : "—")</div></div>
+                    <div class="info-item"><div class="label">مؤشر كتلة الجسم (BMI)</div><div class="value">@(Member.Bmi is { } bmi ? bmi.ToString("0.0") : "—")</div></div>
+                    <div class="info-item"><div class="label">آخر تحديث</div><div class="value" dir="ltr">@(Member.MeasuredOn is { } on ? on.ToString("yyyy-MM-dd") : "—")</div></div>
+                </div>
+                <MudText Typo="Typo.caption" Class="mt-3" Style="opacity:.55">ملاحظة: مؤشر كتلة الجسم لا يعكس الكتلة العضلية عند لاعبي كمال الأجسام.</MudText>
+            }
+        </MudPaper>
+    </MudItem>
+
+    <!-- ============ Championships ============ -->
+    <MudItem xs="12" md="7">
+        <MudPaper Elevation="0" Class="section-card pa-5" Style="height:100%">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3">
+                <MudText Typo="Typo.subtitle1" Class="kpi-title">البطولات</MudText>
+                <MudChip T="string" Size="Size.Small">@_championships.Count</MudChip>
+                <MudSpacer />
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.EmojiEvents" OnClick="@(() => EditChampionshipAsync(null))">إضافة بطولة</MudButton>
+            </MudStack>
+
+            <MudTable T="Championship" Items="@_championships" Dense="true" Hover="true" Elevation="0" Class="members-table"
+                      Breakpoint="Breakpoint.Sm" RowsPerPage="5">
+                <HeaderContent>
+                    <MudTh>البطولة</MudTh>
+                    <MudTh>التاريخ</MudTh>
+                    <MudTh>العمر وقتها</MudTh>
+                    <MudTh>المركز</MudTh>
+                    <MudTh></MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="البطولة">
+                        <b>@context.Name</b>
+                        @if (!string.IsNullOrWhiteSpace(context.Category))
+                        {
+                            <div style="font-size:12px; opacity:.6">@context.Category</div>
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="التاريخ"><span dir="ltr">@context.Date.ToString("yyyy-MM-dd")</span></MudTd>
+                    <MudTd DataLabel="العمر وقتها">@(Member.AgeOn(context.Date) is { } a ? $"{a} سنة" : "—")</MudTd>
+                    <MudTd DataLabel="المركز">
+                        @if (!string.IsNullOrWhiteSpace(context.Placement))
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Icon="@Icons.Material.Filled.EmojiEvents">@context.Placement</MudChip>
+                        }
+                        else
+                        {
+                            <span style="opacity:.5">—</span>
+                        }
+                    </MudTd>
+                    <MudTd>
+                        <MudStack Row="true" Spacing="0">
+                            <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" OnClick="@(() => EditChampionshipAsync(context))" />
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => DeleteChampionshipAsync(context))" />
+                        </MudStack>
+                    </MudTd>
+                </RowTemplate>
+                <NoRecordsContent>
+                    <MudText Class="pa-4" Style="opacity:.6">لا توجد بطولات مسجّلة لهذا المتدرب</MudText>
+                </NoRecordsContent>
+                <PagerContent>
+                    <MudTablePager PageSizeOptions="new[] { 5, 10, 25 }" RowsPerPageString="عدد الصفوف:"
+                                   InfoFormat="{first_item}-{last_item} من {all_items}" />
+                </PagerContent>
+            </MudTable>
+
+            @if (Member.BirthDate is null)
+            {
+                <MudText Typo="Typo.caption" Class="mt-2" Style="opacity:.55">أضف تاريخ ميلاد المتدرب (تعديل البيانات) ليظهر عمره وقت كل بطولة.</MudText>
+            }
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+<!-- ============ Recent payments + visits ============ -->
+<MudGrid Spacing="3">
+    <MudItem xs="12" md="6">
+        <MudPaper Elevation="0" Class="section-card pa-5" Style="height:100%">
+            <MudText Typo="Typo.subtitle1" Class="kpi-title mb-3">آخر المدفوعات</MudText>
+            <MudTable T="Payment" Items="@_payments.Take(8).ToList()" Dense="true" Hover="true" Elevation="0" Class="members-table" Breakpoint="Breakpoint.Sm">
+                <HeaderContent>
+                    <MudTh>التاريخ</MudTh>
+                    <MudTh>المبلغ</MudTh>
+                    <MudTh>ملاحظة</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="التاريخ"><span dir="ltr">@context.Date.ToString("yyyy-MM-dd")</span></MudTd>
+                    <MudTd DataLabel="المبلغ">@context.Amount.ToString("N0") @GymService.Currency</MudTd>
+                    <MudTd DataLabel="ملاحظة">@context.Note</MudTd>
+                </RowTemplate>
+                <NoRecordsContent><MudText Class="pa-4" Style="opacity:.6">لا توجد مدفوعات</MudText></NoRecordsContent>
+            </MudTable>
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="6">
+        <MudPaper Elevation="0" Class="section-card pa-5" Style="height:100%">
+            <MudText Typo="Typo.subtitle1" Class="kpi-title mb-3">آخر الزيارات</MudText>
+            <MudTable T="AttendanceRecord" Items="@_visits" Dense="true" Hover="true" Elevation="0" Class="members-table" Breakpoint="Breakpoint.Sm">
+                <HeaderContent>
+                    <MudTh>التاريخ</MudTh>
+                    <MudTh>دخول</MudTh>
+                    <MudTh>خروج</MudTh>
+                    <MudTh>الخزانة</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="التاريخ"><span dir="ltr">@context.Date.ToString("yyyy-MM-dd")</span></MudTd>
+                    <MudTd DataLabel="دخول"><span dir="ltr">@context.CheckInTime.ToString("HH:mm")</span></MudTd>
+                    <MudTd DataLabel="خروج">@(context.CheckOutTime is { } o ? o.ToString("HH:mm") : "داخل الصالة")</MudTd>
+                    <MudTd DataLabel="الخزانة">@(context.LockerNumber is { } n ? n.ToString() : "—")</MudTd>
+                </RowTemplate>
+                <NoRecordsContent><MudText Class="pa-4" Style="opacity:.6">لا توجد زيارات</MudText></NoRecordsContent>
+            </MudTable>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@code {
+    [Parameter, EditorRequired] public Member Member { get; set; } = default!;
+    [Parameter] public EventCallback OnBack { get; set; }
+    [Parameter] public EventCallback OnEdit { get; set; }
+
+    private List<Championship> _championships = new();
+    private List<Payment> _payments = new();
+    private List<AttendanceRecord> _visits = new();
+    private int _visitCount;
+
+    protected override void OnInitialized() => Gym.Changed += OnGymChanged;
+    protected override void OnParametersSet() => Reload();
+    public void Dispose() => Gym.Changed -= OnGymChanged;
+
+    private void OnGymChanged() => _ = InvokeAsync(() => { Reload(); StateHasChanged(); });
+
+    private void Reload()
+    {
+        _championships = Gym.GetChampionships(Member.Id);
+        _payments = Gym.GetMemberPayments(Member.Id);
+        _visits = Gym.GetMemberAttendance(Member.Id, 8);
+        _visitCount = Gym.CountMemberVisits(Member.Id);
+    }
+
+    // ---------- Height / weight ----------
+    private async Task EditMeasurementsAsync()
+    {
+        var parameters = new DialogParameters<MeasurementsDialog> { { x => x.Member, Member } };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true };
+        var dialog = await DialogService.ShowAsync<MeasurementsDialog>("تحديث الطول والوزن", parameters, options);
+        var result = await dialog.Result;
+        if (result is not { Canceled: false, Data: BodyStats stats }) return;
+
+        try
+        {
+            Gym.UpdateMeasurements(Member, stats.HeightCm, stats.WeightKg);
+            Snackbar.Add("تم تحديث القياسات", Severity.Success);
+        }
+        catch (InvalidOperationException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    // ---------- Championships ----------
+    private async Task EditChampionshipAsync(Championship? existing)
+    {
+        var parameters = new DialogParameters<ChampionshipDialog> { { x => x.Member, Member }, { x => x.Existing, existing } };
+        var options = new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true };
+        var dialog = await DialogService.ShowAsync<ChampionshipDialog>(existing is null ? "إضافة بطولة" : "تعديل البطولة", parameters, options);
+        var result = await dialog.Result;
+        if (result is not { Canceled: false, Data: Championship edited }) return;
+
+        try
+        {
+            if (existing is null)
+            {
+                edited.MemberId = Member.Id;
+                Gym.AddChampionship(edited);
+                Snackbar.Add($"تمت إضافة بطولة «{edited.Name}»", Severity.Success);
+            }
+            else
+            {
+                Gym.UpdateChampionship(existing, edited);
+                Snackbar.Add("تم حفظ التعديلات", Severity.Info);
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+    }
+
+    private async Task DeleteChampionshipAsync(Championship c)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "حذف بطولة", $"هل أنت متأكد من حذف بطولة «{c.Name}»؟", yesText: "حذف", cancelText: "إلغاء");
+        if (confirmed != true) return;
+
+        Gym.DeleteChampionship(c);
+        Snackbar.Add("تم حذف البطولة", Severity.Warning);
+    }
+
+    // ---------- Display helpers ----------
+    private static string Initial(string name) => string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[..1];
+    private static string GenderBadge(Gender g) => g == Gender.Female ? "gender-badge female" : "gender-badge";
+    private static string GenderIcon(Gender g) => g == Gender.Female ? Icons.Material.Filled.Female : Icons.Material.Filled.Male;
+
+    private static Color StatusColor(Member m) => m.Status switch
+    {
+        MemberStatus.Active => Color.Success,
+        MemberStatus.ExpiringSoon => Color.Warning,
+        _ => Color.Error
+    };
+
+    private static string StatusText(Member m) => m.Status switch
+    {
+        MemberStatus.Active => "ساري",
+        MemberStatus.ExpiringSoon => "ينتهي قريباً",
+        _ => "منتهي"
+    };
+
+    private static string DaysText(Member m) =>
+        m.DaysLeft > 0 ? $"متبقي {m.DaysLeft} يوم" :
+        m.DaysLeft == 0 ? "ينتهي اليوم" : $"منتهي منذ {-m.DaysLeft} يوم";
+}

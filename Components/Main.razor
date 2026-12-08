@@ -76,6 +76,10 @@
 {
     <AttendanceView />
 }
+else if (_view == AppView.Profile && _profileMember is not null)
+{
+    <MemberProfile Member="_profileMember" OnBack="CloseProfile" OnEdit="@(() => OpenMemberDialog(_profileMember))" />
+}
 else
 {
 <text>
@@ -226,7 +230,7 @@ else
                             <MudTd DataLabel="الاسم">
                                 <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                                     <MudAvatar Size="Size.Small" Variant="Variant.Outlined" Color="@StatusColor(context)">@Initial(context.Name)</MudAvatar>
-                                    <b>@context.Name</b>
+                                    <b class="member-link" @onclick="@(() => OpenProfile(context))">@context.Name</b>
                                     @if (context.HasHealthCondition)
                                     {
                                         <MudTooltip Text="@($"مرض: {context.HealthCondition}")">
@@ -263,6 +267,9 @@ else
                             </MudTd>
                             <MudTd DataLabel="إجراءات">
                                 <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+                                    <MudTooltip Text="ملف المتدرب">
+                                        <MudIconButton Icon="@Icons.Material.Filled.AccountCircle" Size="Size.Small" OnClick="@(() => OpenProfile(context))" />
+                                    </MudTooltip>
                                     @if (context.RemainingAmount > 0)
                                     {
                                         <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Info"
@@ -340,12 +347,30 @@ else
     private GenderFilter _genderFilter = GenderFilter.All;
     private bool _isDarkMode = true;
 
-    private enum AppView { Members, Attendance }
+    private enum AppView { Members, Attendance, Profile }
     private AppView _view = AppView.Members;
+    private Member? _profileMember;
+
+    private void OpenProfile(Member m)
+    {
+        _profileMember = m;
+        _view = AppView.Profile;
+    }
+
+    private void CloseProfile()
+    {
+        _profileMember = null;
+        _view = AppView.Members;
+    }
     private bool _drawerOpen;
 
-    private string NavClass(AppView v) => v == _view ? "nav-link-active" : "";
-    private string PageTitle => _view == AppView.Members ? "المشتركين والإحصائيات" : "الحضور والخزائن";
+    private string NavClass(AppView v) => v == _view || (v == AppView.Members && _view == AppView.Profile) ? "nav-link-active" : "";
+    private string PageTitle => _view switch
+    {
+        AppView.Attendance => "الحضور والخزائن",
+        AppView.Profile => "ملف المتدرب",
+        _ => "المشتركين والإحصائيات"
+    };
     private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
 
     private void NavigateTo(AppView v)

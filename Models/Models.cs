@@ -21,6 +21,9 @@ public class Member
     public decimal RemainingAmount { get; set; }        // what the member still owes (installments)
     public bool HasHealthCondition { get; set; }        // false = سليم
     public string? HealthCondition { get; set; }        // what the illness is (only when HasHealthCondition)
+    public double? HeightCm { get; set; }               // optional: current height
+    public double? WeightKg { get; set; }               // optional: current weight
+    public DateTime? MeasuredOn { get; set; }           // when height/weight were last updated
     public string Phone { get; set; } = "";
     public string CardId { get; set; } = "";     // RFID card number (keyboard-wedge reader)
     public string Plan { get; set; } = "";
@@ -28,6 +31,23 @@ public class Member
     public DateTime EndDate { get; set; } = DateTime.Today;
 
     // Computed: not stored in the database
+    [NotMapped] public double? Bmi
+    {
+        get
+        {
+            if (HeightCm is not > 0 || WeightKg is not > 0) return null;
+            var meters = HeightCm.Value / 100;
+            return Math.Round(WeightKg.Value / (meters * meters), 1);
+        }
+    }
+    /// Age of the member on a given date (used for "age at the championship"); null without a birth date.
+    public int? AgeOn(DateTime date)
+    {
+        if (BirthDate is not { } b || date.Date < b.Date) return null;
+        var age = date.Year - b.Year;
+        if (b.Date > date.Date.AddYears(-age)) age--;
+        return age;
+    }
     [NotMapped] public int? Age
     {
         get
@@ -87,3 +107,16 @@ public class AttendanceRecord
 }
 
 public record ExportRange(DateTime From, DateTime To);
+
+public class Championship
+{
+    public int Id { get; set; }
+    public int MemberId { get; set; }
+    public string Name { get; set; } = "";       // e.g. "بطولة دمشق لكمال الأجسام"
+    public DateTime Date { get; set; } = DateTime.Today;
+    public string? Placement { get; set; }       // e.g. "المركز الأول", "مشاركة"
+    public string? Category { get; set; }        // weight / age category
+    public string? Notes { get; set; }
+}
+
+public record BodyStats(double? HeightCm, double? WeightKg);

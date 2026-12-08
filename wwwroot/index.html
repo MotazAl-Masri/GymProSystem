@@ -188,6 +188,16 @@
             font-family:inherit; font-size:12px; font-weight:700; }
         .locker-key:hover { filter:brightness(1.08); }
 
+        /* Member profile */
+        .member-link { cursor:pointer; }
+        .member-link:hover { color:var(--gym-clock); text-decoration:underline; }
+        .profile-hero { display:flex; align-items:center; gap:20px; flex-wrap:wrap; }
+        .profile-avatar { flex:none; width:72px; height:72px; border-radius:20px; display:flex; align-items:center; justify-content:center;
+            font-size:32px; font-weight:800; color:#111; background:linear-gradient(135deg,#FFB300,#FF8F00); }
+        .info-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:16px 24px; }
+        .info-item .label { font-size:12px; opacity:.6; margin-bottom:2px; }
+        .info-item .value { font-weight:600; }
+
         /* Theme toggle + shared depth */
         .theme-toggle { color:var(--gym-clock) !important; border:1px solid var(--gym-border); margin:0 8px; }
         .donut-track { stroke:var(--gym-track); }

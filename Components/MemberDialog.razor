@@ -39,16 +39,23 @@
                     </div>
                     <div class="@HealthClass(true)" @onclick="@(() => _hasCondition = true)">
                         <MudIcon Icon="@Icons.Material.Filled.MedicalServices" />
-                        <span>لديه حالة صحية</span>
+                        <span>فيه مرض</span>
                     </div>
                 </div>
                 @if (_hasCondition)
                 {
                     <MudTextField @bind-Value="_condition" Class="mt-3" Lines="2" Variant="Variant.Outlined" Immediate="true"
-                                  Label="ما هوالحالة؟ (مثال: ضغط، سكري، ربو، إصابة...)"
-                                  Error="_conditionError" ErrorText="اكتب نوع الحالة" />
+                                  Label="ما هو المرض؟ (مثال: ضغط، سكري، ربو، إصابة...)"
+                                  Error="_conditionError" ErrorText="اكتب نوع المرض" />
                 }
             </div>
+
+            <MudStack Row="true" Spacing="3">
+                <MudNumericField T="double?" @bind-Value="_height" Label="الطول (سم) — اختياري" Variant="Variant.Outlined"
+                                 Immediate="true" HideSpinButtons="true" Error="_heightError" ErrorText="بين 50 و 250" />
+                <MudNumericField T="double?" @bind-Value="_weight" Label="الوزن (كغ) — اختياري" Variant="Variant.Outlined"
+                                 Immediate="true" HideSpinButtons="true" Error="_weightError" ErrorText="بين 20 و 300" />
+            </MudStack>
 
             <MudSelect T="string" Value="_plan" ValueChanged="OnPlanChanged" Label="نوع الاشتراك" Variant="Variant.Outlined">
                 @foreach (var p in GymService.Plans)
@@ -92,6 +99,8 @@
     private string _condition = "";
     private decimal _paid = GymService.Plans[0].Price;   // new member: paid now (default = full price)
     private decimal _remaining;                           // edit mode: amount still owed
+    private double? _height, _weight;
+    private bool _heightError, _weightError;
     private bool _paidTouched, _paidError;
 
     private decimal PlanPrice => GymService.PlanFor(_plan).Price;
@@ -125,6 +134,8 @@
         _plan = Existing.Plan;
         _gender = Existing.Gender;
         _remaining = Existing.RemainingAmount;
+        _height = Existing.HeightCm;
+        _weight = Existing.WeightKg;
         _birth = Existing.BirthDate;
         _hasCondition = Existing.HasHealthCondition;
         _condition = Existing.HealthCondition ?? "";
@@ -144,7 +155,9 @@
         _cardError = Gym.CardExists(card, Existing?.Id) ? "رقم البطاقة مستخدم لمشترك آخر" : null;
         _conditionError = _hasCondition && string.IsNullOrWhiteSpace(_condition);
         _paidError = !IsEdit && (_paid < 0 || _paid > PlanPrice);
-        if (_nameError || _phoneError || _cardError is not null || _conditionError || _paidError) return;
+        _heightError = _height is { } h && (h < 50 || h > 250);
+        _weightError = _weight is { } w && (w < 20 || w > 300);
+        if (_nameError || _phoneError || _cardError is not null || _conditionError || _paidError || _heightError || _weightError) return;
 
         var result = Existing?.Clone() ?? new Member();
         result.Name = _name.Trim();
@@ -152,6 +165,8 @@
         result.CardId = card;
         result.Plan = _plan;
         result.Gender = _gender;
+        result.HeightCm = _height;
+        result.WeightKg = _weight;
         result.RemainingAmount = IsEdit ? Math.Max(_remaining, 0) : Math.Max(PlanPrice - _paid, 0);
         result.BirthDate = _birth?.Date;
         result.HasHealthCondition = _hasCondition;

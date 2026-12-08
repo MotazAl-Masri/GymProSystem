@@ -1,0 +1,67 @@
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="3" Class="pt-2">
+            <MudTextField @bind-Value="_name" Label="اسم البطولة" Variant="Variant.Outlined" AutoFocus="true"
+                          Immediate="true" Error="_nameError" ErrorText="اسم البطولة مطلوب" />
+
+            <MudDatePicker Label="تاريخ البطولة" @bind-Date="_date" Variant="Variant.Outlined"
+                           PickerVariant="PickerVariant.Dialog" OpenTo="OpenTo.Year" MaxDate="DateTime.Today"
+                           HelperText="@AgeHelper" />
+
+            <MudTextField @bind-Value="_placement" Label="المركز / النتيجة (اختياري)" Variant="Variant.Outlined"
+                          Placeholder="مثال: المركز الأول، مشاركة" />
+
+            <MudTextField @bind-Value="_category" Label="الفئة (اختياري)" Variant="Variant.Outlined"
+                          Placeholder="مثال: وزن 80 كغ، فئة الناشئين" />
+
+            <MudTextField @bind-Value="_notes" Label="ملاحظات (اختياري)" Variant="Variant.Outlined" Lines="2" />
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">إلغاء</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Save">حفظ</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Member Member { get; set; } = default!;
+    [Parameter] public Championship? Existing { get; set; }
+
+    private string _name = "", _placement = "", _category = "", _notes = "";
+    private DateTime? _date = DateTime.Today;
+    private bool _nameError;
+
+    private string AgeHelper =>
+        Member.AgeOn(_date ?? DateTime.Today) is { } a
+            ? $"عمر المتدرب وقت البطولة: {a} سنة"
+            : "أضف تاريخ ميلاد المتدرب ليظهر عمره وقت كل بطولة";
+
+    protected override void OnInitialized()
+    {
+        if (Existing is null) return;
+        _name = Existing.Name;
+        _date = Existing.Date;
+        _placement = Existing.Placement ?? "";
+        _category = Existing.Category ?? "";
+        _notes = Existing.Notes ?? "";
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private void Save()
+    {
+        _nameError = string.IsNullOrWhiteSpace(_name);
+        if (_nameError) return;
+
+        MudDialog.Close(DialogResult.Ok(new Championship
+        {
+            MemberId = Member.Id,
+            Name = _name.Trim(),
+            Date = (_date ?? DateTime.Today).Date,
+            Placement = string.IsNullOrWhiteSpace(_placement) ? null : _placement.Trim(),
+            Category = string.IsNullOrWhiteSpace(_category) ? null : _category.Trim(),
+            Notes = string.IsNullOrWhiteSpace(_notes) ? null : _notes.Trim()
+        }));
+    }
+}
